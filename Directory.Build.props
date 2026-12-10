@@ -1,0 +1,21 @@
+<Project>
+
+  <PropertyGroup>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+
+    <!-- Noise that drowns the signal: NU1510 is "this package is already in
+         the framework", MSB3277 is assembly-version unification across the
+         test projects. Neither says anything about this codebase. -->
+    <NoWarn>$(NoWarn);NU1510</NoWarn>
+    <MSBuildWarningsAsMessages>$(MSBuildWarningsAsMessages);MSB3277</MSBuildWarningsAsMessages>
+  </PropertyGroup>
+
+  <!-- Migrations are generated. Holding generated code to hand-written
+       standards only teaches people to ignore warnings. -->
+  <PropertyGroup Condition="'$(MSBuildProjectName)' != ''">
+    <NoWarn Condition="'$(NoWarn)' != ''">$(NoWarn);CS8632</NoWarn>
+  </PropertyGroup>
+
+</Project>

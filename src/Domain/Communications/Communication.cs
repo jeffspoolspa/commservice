@@ -1,0 +1,174 @@
+using Domain.Contacts;
+using Domain.Senders;
+using SharedKernel;
+
+namespace Domain.Communications;
+
+public enum Channel { Email, Text, Call }
+
+public enum Direction { Inbound, Outbound }
+
+/// <summary>Why we are sending. It picks the sender, and (slice 3) which suppressions apply: a marketing unsubscribe
+/// never blocks a transactional send.</summary>
+public enum Purpose { Transactional, Marketing }
+
+/// <summary>Requested: recorded, no answer yet. Sent: the provider took it. Delivered: the provider says it arrived.
+/// Failed: it did not go. Unconfirmed: the provider gave no answer we can trust; it may have gone.</summary>
+public enum Status { Requested, Sent, Delivered, Failed, Unconfirmed }
+
+/// <summary>A caller's own tag on a send: what the message is about, in the caller's terms. Stored and filtered by,
+/// never interpreted.</summary>
+public sealed record Reference
+{
+    public string Kind { get; }
+    public string Id { get; }
+
+    private Reference(string kind, string id) => (Kind, Id) = (kind, id);
+
+    public static readonly Error Invalid = Error.Problem("invalid_reference",
+        "a reference is a kind (lower-case letters, digits and underscores, at most 40) and an id (at most 200)");
+
+    public static Result<Reference> Of(string? kind, string? id)
+    {
+        kind = kind?.Trim() ?? "";
+        id = id?.Trim() ?? "";
+        var kindOk = kind.Length is > 0 and <= 40 && kind.All(c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '_');
+        return kindOk && id.Length is > 0 and <= 200
+            ? Result.Success(new Reference(kind, id))
+            : Result.Failure<Reference>(Invalid);
+    }
+
+    public override string ToString() => $"{Kind}:{Id}";
+}
+
+public abstract record Content;
+
+public sealed record EmailContent(
+    string Subject, string Html, string? Text, IReadOnlyList<string> Cc, IReadOnlyList<string> Bcc, string? ReplyTo,
+    string? FromName) : Content;
+
+public sealed record TextContent(string Body) : Content;
+
+/// <summary>Who asked for a send and under which key. The key makes a repeated request one communication.</summary>
+public sealed record Origin(string Caller, string Key, string BodyHash, string Actor, string? Reason);
+
+/// <summary>Why a communication did not go. <see cref="Code"/> is ours and safe to show anyone;
+/// <see cref="Detail"/> is the provider's own words, kept in the ledger and never put in an error text.</summary>
+public sealed record Failure(string Code, string? Detail = null)
+{
+    public const string InvalidPhone = "invalid_phone_number";
+    public const string InvalidEmail = "invalid_email_address";
+    public const string SenderNotConfigured = "sender_not_configured";
+    /// <summary>The provider said no to this message.</summary>
+    public const string ProviderRefused = "provider_refused";
+    /// <summary>The provider did not take the request at all (a key, a permission, throttling): nothing was sent.</summary>
+    public const string ProviderNotTaken = "provider_not_taken";
+    /// <summary>The provider gave no answer we can trust: the message may have gone.</summary>
+    public const string ProviderUnanswered = "provider_unanswered";
+}
+
+/// <summary>One email, text or call: the fact as it happened. Slice 1 makes the outbound ones.</summary>
+public sealed record Communication
+{
+    public required Guid Id { get; init; }
+    public required Channel Channel { get; init; }
+    public required Direction Direction { get; init; }
+    public required Purpose Purpose { get; init; }
+    /// <summary>The sender's address or line; empty when none was configured.</summary>
+    public required string From { get; init; }
+    /// <summary>The recipient, normalized; as it was given when it could not be.</summary>
+    public required string To { get; init; }
+    public required Content Content { get; init; }
+    public required Status Status { get; init; }
+    public required string Provider { get; init; }
+    public string? ProviderId { get; init; }
+    public Failure? Failure { get; init; }
+    public required Origin Origin { get; init; }
+    public IReadOnlyList<Reference> References { get; init; } = [];
+    public required DateTimeOffset RequestedAt { get; init; }
+    /// <summary>When the provider was last asked. A Requested communication is in flight from this moment.</summary>
+    public required DateTimeOffset AttemptedAt { get; init; }
+    public DateTimeOffset? SentAt { get; init; }
+    public DateTimeOffset? DeliveredAt { get; init; }
+
+    /// <summary>The provider answered, or failed to: what the communication now is.</summary>
+    public Communication Settled(ProviderAnswer answer, DateTimeOffset at)
+    {
+        Require(Status.Requested);
+        return answer.Outcome switch
+        {
+            ProviderOutcome.Accepted => this with { Status = Status.Sent, ProviderId = answer.ProviderId, SentAt = at, Failure = null },
+            ProviderOutcome.Refused => this with { Status = Status.Failed, Failure = new(Failure.ProviderRefused, answer.Detail) },
+            ProviderOutcome.NotTaken => this with { Status = Status.Failed, Failure = new(Failure.ProviderNotTaken, answer.Detail) },
+            _ => this with { Status = Status.Unconfirmed, Failure = new(Failure.ProviderUnanswered, answer.Detail) },
+        };
+    }
+
+    /// <summary>Asked of the provider again, under the same key (<see cref="Sends.Of"/> says when that is safe).</summary>
+    public Communication Restarted(DateTimeOffset at) =>
+        this with { Status = Status.Requested, AttemptedAt = at, Failure = null };
+
+    /// <summary>In flight too long for an answer to be coming, and not safe to ask again.</summary>
+    public Communication Abandoned()
+    {
+        Require(Status.Requested);
+        return this with { Status = Status.Unconfirmed, Failure = new(Failure.ProviderUnanswered, "no answer came before the request was lost") };
+    }
+
+    private void Require(Status status)
+    {
+        if (Status != status) throw new InvalidOperationException($"communication {Id} is {Status}, not {status}");
+    }
+}
+
+/// <summary>How an outbound communication starts: Requested when it can go, already Failed when it cannot (no sender,
+/// a recipient that is not one). A refused send is still a communication, so the caller can name it.</summary>
+public static class Outbound
+{
+    public const string Resend = "resend";
+    public const string RingCentral = "ringcentral";
+
+    public static Communication Text(Guid id, Origin origin, Purpose purpose, SenderBook senders, string? to,
+        string body, IReadOnlyList<Reference> references, DateTimeOffset now)
+    {
+        var number = PhoneNumber.Parse(to);
+        var start = new Communication
+        {
+            Id = id, Channel = Channel.Text, Direction = Direction.Outbound, Purpose = purpose,
+            From = senders.TextLine ?? "", To = number.IsSuccess ? number.Value.Value : (to ?? "").Trim(),
+            Content = new TextContent(body), Status = Status.Requested, Provider = RingCentral, Origin = origin,
+            References = references, RequestedAt = now, AttemptedAt = now,
+        };
+        return number.IsFailure ? Refused(start, Failure.InvalidPhone)
+            : senders.TextLine is null ? Refused(start, Failure.SenderNotConfigured)
+            : start;
+    }
+
+    public static Communication Email(Guid id, Origin origin, Purpose purpose, SenderBook senders, string? to,
+        string subject, string html, string? text, IReadOnlyList<EmailAddress> cc, IReadOnlyList<Reference> references,
+        DateTimeOffset now)
+    {
+        var address = EmailAddress.Parse(to);
+        var sender = senders.EmailFor(purpose);
+        var copies = cc.Select(c => c.Value).Distinct().ToArray();
+        // The team's blind copy, unless they are already on the message: nobody gets it twice.
+        var blind = address.IsFailure || sender is null ? [] : sender.Bcc
+            .Select(b => b.Trim().ToLowerInvariant())
+            .Where(b => b != address.Value.Value && !copies.Contains(b))
+            .Distinct().ToArray();
+        var start = new Communication
+        {
+            Id = id, Channel = Channel.Email, Direction = Direction.Outbound, Purpose = purpose,
+            From = sender?.Address ?? "", To = address.IsSuccess ? address.Value.Value : (to ?? "").Trim(),
+            Content = new EmailContent(subject, html, text, copies, blind, sender?.ReplyTo, sender?.Name),
+            Status = Status.Requested, Provider = Resend, Origin = origin, References = references,
+            RequestedAt = now, AttemptedAt = now,
+        };
+        return address.IsFailure ? Refused(start, Failure.InvalidEmail)
+            : sender is null ? Refused(start, Failure.SenderNotConfigured)
+            : start;
+    }
+
+    private static Communication Refused(Communication start, string code) =>
+        start with { Status = Status.Failed, Failure = new(code) };
+}

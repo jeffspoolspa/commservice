@@ -1,0 +1,97 @@
+using Application.Abstractions;
+using Domain.Communications;
+using Domain.Senders;
+using Microsoft.Extensions.Options;
+
+namespace Application.Tests;
+
+internal sealed class Clock(DateTimeOffset now) : TimeProvider
+{
+    public DateTimeOffset Now { get; set; } = now;
+    public override DateTimeOffset GetUtcNow() => Now;
+}
+
+/// <summary>The ledger's contract, in memory: one communication per (caller, key), and a swap that only moves a
+/// record still as the mover last saw it.</summary>
+internal sealed class MemoryLedger : ILedger
+{
+    public List<Communication> Held { get; } = [];
+
+    public Task<Communication?> Begin(Communication communication, CancellationToken ct)
+    {
+        var held = Held.SingleOrDefault(c => (c.Origin.Caller, c.Origin.Key) == (communication.Origin.Caller, communication.Origin.Key));
+        if (held is null) Held.Add(communication);
+        return Task.FromResult(held);
+    }
+
+    public Task<bool> Swap(Communication was, Communication now, CancellationToken ct)
+    {
+        var at = Held.FindIndex(c => c.Id == was.Id && c.Status == was.Status && c.AttemptedAt == was.AttemptedAt);
+        if (at < 0) return Task.FromResult(false);
+        Held[at] = now;
+        return Task.FromResult(true);
+    }
+
+    public Task<Communication?> Find(Guid id, CancellationToken ct) => Task.FromResult(Held.SingleOrDefault(c => c.Id == id));
+
+    public CommunicationQuery? Asked { get; private set; }
+
+    public Task<CommunicationPage> Search(CommunicationQuery query, CancellationToken ct)
+    {
+        Asked = query;
+        return Task.FromResult(new CommunicationPage([], null));
+    }
+}
+
+/// <summary>Both providers. Answers what it is told to, or throws; counts what it was asked.</summary>
+internal sealed class Provider : IEmailSender, ITextCarrier
+{
+    public Func<Communication, ProviderAnswer> Answer { get; set; } = _ => new(ProviderOutcome.Accepted, "p-1");
+    public List<Communication> Asked { get; } = [];
+    public List<string> Keys { get; } = [];
+
+    public Task<ProviderAnswer> Send(Communication email, string providerKey, CancellationToken ct)
+    {
+        Keys.Add(providerKey);
+        return Send(email, ct);
+    }
+
+    public Task<ProviderAnswer> Send(Communication text, CancellationToken ct)
+    {
+        Asked.Add(text);
+        return Task.FromResult(Answer(text));
+    }
+}
+
+internal static class Book
+{
+    internal static readonly SenderBook Senders = new(
+        new EmailSender("billing@example.com", "The Family", "billing@example.com", ["billing@example.com"]),
+        null,
+        "+19125550100");
+}
+
+internal sealed class Monitor<T>(T value) : IOptionsMonitor<T>
+{
+    public T CurrentValue { get; } = value;
+    public T Get(string? name) => CurrentValue;
+    public IDisposable? OnChange(Action<T, string?> listener) => null;
+}
+
+/// <summary>An HTTP stack that answers from a script and keeps what it was sent.</summary>
+internal sealed class Wire(Func<HttpRequestMessage, string, HttpResponseMessage> answer) : HttpMessageHandler, IHttpClientFactory
+{
+    public List<(HttpRequestMessage Request, string Body)> Sent { get; } = [];
+
+    public HttpClient CreateClient(string name) => new(this, disposeHandler: false);
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(ct);
+        Sent.Add((request, body));
+        return answer(request, body);
+    }
+
+    internal static HttpResponseMessage Json(int status, string body) =>
+        new((System.Net.HttpStatusCode)status) { Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json") };
+}

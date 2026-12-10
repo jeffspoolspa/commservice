@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Service</RootNamespace>
+    <UserSecretsId>commsservice-7c1e5a90-2b4d-4f6e-9a13-d08b6e2f4c75</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Providers\Providers.csproj" />
+    <ProjectReference Include="..\Ledger\Ledger.csproj" />
+    <ProjectReference Include="..\Application\Application.csproj" />
+  </ItemGroup>
+
+</Project>

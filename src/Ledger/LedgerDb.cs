@@ -1,0 +1,145 @@
+using Domain.Communications;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Design;
+
+namespace Ledger;
+
+/// <summary>The only code that knows the database (schema comms): who may call, and every communication.</summary>
+public sealed class LedgerDb(DbContextOptions<LedgerDb> options) : DbContext(options)
+{
+    public const string Schema = "comms";
+    public const string MigrationsTable = "__ef_migrations";
+
+    public DbSet<CallerRow> Callers => Set<CallerRow>();
+    public DbSet<CommunicationRow> Communications => Set<CommunicationRow>();
+    public DbSet<ReferenceRow> References => Set<ReferenceRow>();
+
+    protected override void OnModelCreating(ModelBuilder model)
+    {
+        model.HasDefaultSchema(Schema);
+
+        model.Entity<CallerRow>(e =>
+        {
+            e.ToTable("callers");
+            e.HasKey(c => c.Id);
+            e.Property(c => c.Id).HasColumnName("id");
+            e.Property(c => c.Name).HasColumnName("name");
+            e.Property(c => c.KeyHash).HasColumnName("key_hash");
+            e.Property(c => c.CreatedAt).HasColumnName("created_at");
+            e.Property(c => c.RevokedAt).HasColumnName("revoked_at");
+            e.HasIndex(c => c.KeyHash).IsUnique();
+            e.HasIndex(c => c.Name).IsUnique().HasFilter("revoked_at is null");
+        });
+
+        model.Entity<CommunicationRow>(e =>
+        {
+            e.ToTable("communications");
+            e.HasKey(c => c.Id);
+            e.Property(c => c.Id).HasColumnName("id").ValueGeneratedNever();
+            // The order rows arrived in: the tie-break when two communications share a moment.
+            e.Property(c => c.Seq).HasColumnName("seq").UseIdentityAlwaysColumn();
+            e.Property(c => c.Channel).HasColumnName("channel").HasConversion<string>();
+            e.Property(c => c.Direction).HasColumnName("direction").HasConversion<string>();
+            e.Property(c => c.Purpose).HasColumnName("purpose").HasConversion<string>();
+            e.Property(c => c.Status).HasColumnName("status").HasConversion<string>();
+            e.Property(c => c.FromAddress).HasColumnName("from_address");
+            e.Property(c => c.ToAddress).HasColumnName("to_address");
+            e.Property(c => c.FromName).HasColumnName("from_name");
+            e.Property(c => c.ReplyTo).HasColumnName("reply_to");
+            e.Property(c => c.Subject).HasColumnName("subject");
+            e.Property(c => c.BodyHtml).HasColumnName("body_html");
+            e.Property(c => c.BodyText).HasColumnName("body_text");
+            e.Property(c => c.Cc).HasColumnName("cc");
+            e.Property(c => c.Bcc).HasColumnName("bcc");
+            e.Property(c => c.Provider).HasColumnName("provider");
+            e.Property(c => c.ProviderId).HasColumnName("provider_id");
+            e.Property(c => c.FailureCode).HasColumnName("failure_code");
+            e.Property(c => c.ProviderDetail).HasColumnName("provider_detail");
+            e.Property(c => c.Caller).HasColumnName("caller");
+            e.Property(c => c.IdempotencyKey).HasColumnName("idempotency_key");
+            e.Property(c => c.BodyHash).HasColumnName("body_hash");
+            e.Property(c => c.Actor).HasColumnName("actor");
+            e.Property(c => c.Reason).HasColumnName("reason");
+            e.Property(c => c.RequestedAt).HasColumnName("requested_at");
+            e.Property(c => c.AttemptedAt).HasColumnName("attempted_at");
+            e.Property(c => c.SentAt).HasColumnName("sent_at");
+            e.Property(c => c.DeliveredAt).HasColumnName("delivered_at");
+            e.HasIndex(c => c.Seq).IsUnique();
+            // One key, one communication. Communications nobody asked us for (inbound, slice 2) carry no key.
+            e.HasIndex(c => new { c.Caller, c.IdempotencyKey }).IsUnique();
+            // The same fact from a provider is one communication, however many times it is seen.
+            e.HasIndex(c => new { c.Provider, c.ProviderId }).IsUnique().HasFilter("provider_id is not null");
+            e.HasIndex(c => new { c.ToAddress, c.RequestedAt });
+            e.HasIndex(c => new { c.FromAddress, c.RequestedAt });
+            e.HasMany(c => c.References).WithOne().HasForeignKey(r => r.CommunicationId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        model.Entity<ReferenceRow>(e =>
+        {
+            e.ToTable("communication_references");
+            e.HasKey(r => new { r.CommunicationId, r.Kind, r.RefId });
+            e.Property(r => r.CommunicationId).HasColumnName("communication_id");
+            e.Property(r => r.Kind).HasColumnName("kind");
+            e.Property(r => r.RefId).HasColumnName("ref_id");
+            e.HasIndex(r => new { r.Kind, r.RefId });
+        });
+    }
+}
+
+public sealed class CallerRow
+{
+    public long Id { get; set; }
+    public required string Name { get; set; }
+    public required string KeyHash { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? RevokedAt { get; set; }
+}
+
+public sealed class CommunicationRow
+{
+    public Guid Id { get; set; }
+    public long Seq { get; set; }
+    public Channel Channel { get; set; }
+    public Direction Direction { get; set; }
+    public Purpose Purpose { get; set; }
+    public Status Status { get; set; }
+    public required string FromAddress { get; set; }
+    public required string ToAddress { get; set; }
+    public string? FromName { get; set; }
+    public string? ReplyTo { get; set; }
+    public string? Subject { get; set; }
+    public string? BodyHtml { get; set; }
+    public string? BodyText { get; set; }
+    public string[] Cc { get; set; } = [];
+    public string[] Bcc { get; set; } = [];
+    public required string Provider { get; set; }
+    public string? ProviderId { get; set; }
+    public string? FailureCode { get; set; }
+    public string? ProviderDetail { get; set; }
+    public string? Caller { get; set; }
+    public string? IdempotencyKey { get; set; }
+    public string? BodyHash { get; set; }
+    public required string Actor { get; set; }
+    public string? Reason { get; set; }
+    public DateTimeOffset RequestedAt { get; set; }
+    public DateTimeOffset AttemptedAt { get; set; }
+    public DateTimeOffset? SentAt { get; set; }
+    public DateTimeOffset? DeliveredAt { get; set; }
+    public List<ReferenceRow> References { get; set; } = [];
+}
+
+public sealed class ReferenceRow
+{
+    public Guid CommunicationId { get; set; }
+    public required string Kind { get; set; }
+    public required string RefId { get; set; }
+}
+
+/// <summary>For <c>dotnet ef</c> only: it builds the model and never connects.</summary>
+internal sealed class LedgerDbFactory : IDesignTimeDbContextFactory<LedgerDb>
+{
+    public LedgerDb CreateDbContext(string[] args) =>
+        new(new DbContextOptionsBuilder<LedgerDb>()
+            .UseNpgsql("Host=localhost", npgsql => npgsql.MigrationsHistoryTable(LedgerDb.MigrationsTable, LedgerDb.Schema))
+            .Options);
+}

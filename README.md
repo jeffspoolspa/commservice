@@ -11,4 +11,18 @@ Build order and decisions: `docs/plan.md`.
 - `src/Ledger` — the only code that knows the database (schema `comms`).
 - `src/Service` — the host: the API, caller keys, the ingestion workers.
 
-Secrets are never in the repo: locally `dotnet user-secrets --project src/Service`; in production, Railway variables.
+- `docs/api.md` — the API as its callers see it.
+
+Secrets are never in the repo: locally `dotnet user-secrets --project src/Service`; in production, Railway variables
+(`ConnectionStrings__Ledger`, `Providers__Resend__ApiKey`, `Providers__RingCentral__ClientId`,
+`Providers__RingCentral__ClientSecret`, `Providers__RingCentral__Jwt`, and who we send as: `Senders__Transactional__Address`,
+`__Name`, `__ReplyTo`, `__Bcc__0`, the same under `Senders__Marketing__`, and `Senders__TextLine`). A sender that is
+not set leaves that kind of send refused; one that is set but is not an address stops the service at start.
+
+Commands: `callers add <name>` (prints a key once), `callers revoke <name>`. The service applies its own migrations
+on start and runs as one replica. Logs are one JSON object per line, with the caller in scope; no log line carries a
+recipient.
+
+Local runs: set `Providers:Outbox` to a folder and nothing is sent; each message is written there as a file.
+Tests: `dotnet test`. The ledger's tests run only when `COMMS_TEST_DATABASE` names a scratch Postgres
+(`Host=…;Database=…`); they migrate it and write to it.
