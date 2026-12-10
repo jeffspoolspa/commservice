@@ -22,7 +22,12 @@
      moving an email to delivered or failed. Checked locally with calls signed by a test secret; no real call from
      Resend yet. To turn on: a webhook in Resend pointing at `/v1/hooks/resend`, its signing secret as
      `Providers__Resend__WebhookSecret`.
-   - 3b, to do: the jpsbilling Gmail mailbox, three months back; query by address.
+   - 3b, built: reading the Gmail mailbox (inbox and sent, three months back, bodies kept, attachments not);
+     query by address. Checked against a stand-in for Gmail only. To turn on: a Google service account allowed by
+     the Workspace admin to read mail (domain-wide delegation, scope `gmail.readonly`), then
+     `Providers__Gmail__Mailbox`, `__ServiceAccountEmail`, `__PrivateKey` and `Ingestion__Mailbox=true`.
+   - The mailbox's copy of an email this service sent is recognised by recipient, subject and time (ten minutes),
+     not by its Message-ID; Resend gives that id only in its callbacks.
    - To confirm on the real account: whether a bounce report says which recipient bounced. Until then an email
      with a cc or a blind copy takes only a delivery from a report, and nobody on it is suppressed.
 4. **Calls out and events.**

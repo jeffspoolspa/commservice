@@ -12,6 +12,21 @@ public sealed class ProviderOptions
 
     public ResendOptions Resend { get; set; } = new();
     public RingCentralOptions RingCentral { get; set; } = new();
+    public GmailOptions Gmail { get; set; } = new();
+}
+
+/// <summary>The mailbox we read, through a Google service account the Workspace admin has allowed to read mail
+/// (domain-wide delegation, scope gmail.readonly). Nothing is ever sent or changed through it.</summary>
+public sealed class GmailOptions
+{
+    /// <summary>The address of the mailbox to read.</summary>
+    public string? Mailbox { get; set; }
+    /// <summary>The service account's client_email.</summary>
+    public string? ServiceAccountEmail { get; set; }
+    /// <summary>The service account's private_key (PEM). Newlines may be given as the two characters \n.</summary>
+    public string? PrivateKey { get; set; }
+    public string BaseUrl { get; set; } = "https://gmail.googleapis.com";
+    public string TokenUrl { get; set; } = "https://oauth2.googleapis.com/token";
 }
 
 public sealed class ResendOptions

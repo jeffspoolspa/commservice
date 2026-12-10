@@ -164,4 +164,39 @@ public class ObservedTests
         // Once it has an outcome it is nobody's match again.
         Assert.False(Observed.IsPlaced(went, seen with { ProviderId = "L-2" }));
     }
+
+    [Fact]
+    public void Mail_is_ours_going_out_when_filed_as_sent_or_from_one_of_our_addresses()
+    {
+        var ours = new HashSet<string> { "billing@example.com", "inbox@example.com" };
+        MailSeen Seen(string from, bool inSent = false) => new("g-1", inSent, from, "Pat Jones",
+            ["Sam@Example.com", "lee@example.com"], ["kim@example.com", "sam@example.com"], " Hello ", null, "plain", Noon);
+
+        var inbound = Observed.Mail(Guid.NewGuid(), Seen("Pat@Example.com"), ours);
+        Assert.Equal((Channel.Email, Direction.Inbound, Status.Received, "pat@example.com", "sam@example.com", "gmail", "g-1"),
+            (inbound.Channel, inbound.Direction, inbound.Status, inbound.From, inbound.To, inbound.Provider, inbound.ProviderId));
+        var content = (EmailContent)inbound.Content;
+        Assert.Equal(("Hello", "", "plain", "Pat Jones"), (content.Subject, content.Html, content.Text, content.FromName));
+        Assert.Equal(["lee@example.com", "kim@example.com"], content.Cc);
+        Assert.Null(inbound.Purpose);
+
+        Assert.Equal((Direction.Outbound, Status.Sent), (Observed.Mail(Guid.NewGuid(), Seen("billing@example.com"), ours).Direction, Observed.Mail(Guid.NewGuid(), Seen("billing@example.com"), ours).Status));
+        Assert.Equal(Direction.Outbound, Observed.Mail(Guid.NewGuid(), Seen("someone@example.com", inSent: true), ours).Direction);
+    }
+
+    [Fact]
+    public void A_mailbox_message_is_the_copy_of_our_send_only_with_the_same_recipient_and_subject_minutes_apart()
+    {
+        var ours = new HashSet<string> { "billing@example.com" };
+        var sent = Outbound.Email(Guid.NewGuid(), new Origin("billing-app", "k1", "h", "pat", null), Purpose.Transactional,
+            new SenderBook(new EmailSender("billing@example.com", null, null, []), null, null), "pat@example.com", "Your invoice", "<p>Hi</p>", null, [], [], Noon);
+        Communication Copy(string to = "pat@example.com", string subject = "Your invoice", int minutes = 1) =>
+            Observed.Mail(Guid.NewGuid(), new MailSeen("g-1", false, "billing@example.com", null, [to], [], subject, null, null, Noon.AddMinutes(minutes)), ours);
+
+        Assert.True(Observed.IsCopyOf(sent, Copy()));
+        Assert.False(Observed.IsCopyOf(sent, Copy(to: "sam@example.com")));
+        Assert.False(Observed.IsCopyOf(sent, Copy(subject: "Your statement")));
+        Assert.False(Observed.IsCopyOf(sent, Copy(minutes: 30)));
+        Assert.False(Observed.IsCopyOf(Copy(), Copy()));    // a mailbox message is not a send of ours
+    }
 }

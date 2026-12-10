@@ -77,6 +77,17 @@ public sealed class PostgresLedger(IDbContextFactory<LedgerDb> dbs) : ILedger
         return [.. rows.Select(Rows.ToDomain)];
     }
 
+    public async Task<IReadOnlyList<Communication>> SentEmails(string to, DateTimeOffset from, DateTimeOffset until, CancellationToken ct)
+    {
+        await using var db = await dbs.CreateDbContextAsync(ct);
+        var (start, end) = (from.ToUniversalTime(), until.ToUniversalTime());
+        var rows = await db.Communications.AsNoTracking().Include(c => c.References)
+            .Where(c => c.Channel == Channel.Email && c.Direction == Direction.Outbound && c.Caller != null &&
+                        c.ToAddress == to && c.OccurredAt >= start && c.OccurredAt <= end)
+            .OrderBy(c => c.OccurredAt).ToListAsync(ct);
+        return [.. rows.Select(Rows.ToDomain)];
+    }
+
     public async Task<Communication?> Find(Guid id, CancellationToken ct)
     {
         await using var db = await dbs.CreateDbContextAsync(ct);

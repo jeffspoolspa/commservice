@@ -46,6 +46,10 @@ internal sealed class MemoryLedger : ILedger
         Task.FromResult<IReadOnlyList<Communication>>([.. Held.Where(c => c is { Channel: Channel.Call, Direction: Direction.Outbound,
             Status: Status.Sent, Origin: not null } && c.To == to && c.OccurredAt >= since).OrderBy(c => c.OccurredAt)]);
 
+    public Task<IReadOnlyList<Communication>> SentEmails(string to, DateTimeOffset from, DateTimeOffset until, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<Communication>>([.. Held.Where(c => c is { Channel: Channel.Email, Direction: Direction.Outbound,
+            Origin: not null } && c.To == to && c.OccurredAt >= from && c.OccurredAt <= until)]);
+
     public Task<Communication?> Find(Guid id, CancellationToken ct) => Task.FromResult(Held.SingleOrDefault(c => c.Id == id));
 
     public CommunicationQuery? Asked { get; private set; }
@@ -108,11 +112,20 @@ internal sealed class MemorySources : ISources
 }
 
 /// <summary>A provider's history: answers each window from a script, and keeps the windows it was asked for.</summary>
-internal sealed class History : ITextLog, ICallLog
+internal sealed class History : ITextLog, ICallLog, IMailbox
 {
     public List<Domain.Sources.Window> Asked { get; } = [];
     public Func<Domain.Sources.Window, IEnumerable<TextSeen>> Texts { get; set; } = _ => [];
     public Func<Domain.Sources.Window, IEnumerable<CallSeen>> Calls { get; set; } = _ => [];
+    public Func<Domain.Sources.Window, IEnumerable<MailSeen>> Mail { get; set; } = _ => [];
+    public string? Address => "inbox@example.com";
+
+    async IAsyncEnumerable<MailSeen> IMailbox.Read(Domain.Sources.Window window, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+    {
+        Asked.Add(window);
+        await Task.Yield();
+        foreach (var seen in Mail(window)) yield return seen;
+    }
 
     public async IAsyncEnumerable<TextSeen> Read(Domain.Sources.Window window, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
     {

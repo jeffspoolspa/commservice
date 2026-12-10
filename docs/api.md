@@ -88,10 +88,15 @@ One communication whole:
 | `status` | |
 |---|---|
 | `requested`, `sent`, `delivered`, `failed`, `unconfirmed` | Something we sent, or a text sent from the carrier's own app. `delivered` and a `failed` with `not_delivered` come from the carrier's record, minutes after the send. |
-| `received` | A text that came in. |
+| `received` | A text or an email that came in. |
 | `answered`, `missed`, `voicemail` | A call, either direction. `callResult` is the carrier's own word for how it ended, `durationSeconds` its length, `recordingId` the carrier's id of the recording when there is one. |
 
-What nobody asked this service to send (a text that came in, a call, a text typed in the carrier's app) has null
+Mail read from the mailbox has `provider` `gmail`: `received` when it came in, `sent` when it was sent from the
+mailbox or is the team's copy of an email one of our sender addresses sent. Its `from` and `to` are the addresses,
+so a search by `email` finds it in either direction; attachments are not kept. The mailbox's copy of an email this
+service itself sent is not held a second time.
+
+What nobody asked this service to send (mail read from the mailbox, a text that came in, a call, a text typed in the carrier's app) has null
 `purpose`, `reason`, `actor` and `caller`. A party that is not a phone number is shown as the carrier gave it; an
 extension is `ext:101`.
 
@@ -117,10 +122,11 @@ How far each provider history has been read, so a caller knows what a search can
 
 ```json
 [{ "key": "ringcentral:texts", "readThrough": "…", "lastRunAt": "…", "lastFailure": null },
- { "key": "ringcentral:calls", "readThrough": "…", "lastRunAt": "…", "lastFailure": null }]
+ { "key": "ringcentral:calls", "readThrough": "…", "lastRunAt": "…", "lastFailure": null },
+ { "key": "gmail:mailbox", "readThrough": "…", "lastRunAt": "…", "lastFailure": null }]
 ```
 
-Texts and calls are read every few minutes, so a search is behind the carrier by that much. `readThrough` null
+Texts, calls and mail are read every few minutes, so a search is behind the carrier by that much. `readThrough` null
 means that history has never been read; `lastFailure` is why the last read stopped, and clears on the next good one.
 
 ## Suppressions
@@ -165,4 +171,4 @@ its signature is the provider's (401 otherwise; 503 while no signing secret is c
 
 ## Not yet
 
-Mail in and events out: slices 3b and 4b (`docs/plan.md`).
+Events out: slice 4b (`docs/plan.md`).

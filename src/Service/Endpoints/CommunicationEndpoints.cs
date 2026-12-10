@@ -23,7 +23,7 @@ public static class CommunicationEndpoints
         v1.MapGet("/sources", async (Application.Abstractions.ISources sources, CancellationToken ct) =>
         {
             var views = new List<SourceView>();
-            foreach (var key in new[] { Domain.Sources.Source.Texts, Domain.Sources.Source.Calls })
+            foreach (var key in new[] { Domain.Sources.Source.Texts, Domain.Sources.Source.Calls, Domain.Sources.Source.Mailbox })
             {
                 var source = await sources.Get(key, ct);
                 views.Add(new SourceView(source.Key, source.ReadThrough, source.LastRunAt, source.LastFailure));

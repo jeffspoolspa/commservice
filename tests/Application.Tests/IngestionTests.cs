@@ -17,12 +17,12 @@ public class IngestionTests
         public History History { get; } = new();
         public MemorySuppressions Suppressions { get; } = new();
         public Clock Clock { get; } = new(Noon);
-        public Ingestion Ingestion => new(Ledger, Sources, Suppressions, History, History, Clock, NullLogger<Ingestion>.Instance);
+        public Ingestion Ingestion => new(Ledger, Sources, Suppressions, History, History, History, Book.Senders, Clock, NullLogger<Ingestion>.Instance);
 
         /// <summary>As if a read ended ten minutes ago, so the next read is one window.</summary>
         public Bench Current()
         {
-            foreach (var key in new[] { Source.Texts, Source.Calls })
+            foreach (var key in new[] { Source.Texts, Source.Calls, Source.Mailbox })
                 Sources.Held[key] = Source.New(key).Read(new Window(Noon.AddDays(-1), Noon.AddMinutes(-10)), Noon.AddMinutes(-10));
             return this;
         }
@@ -175,5 +175,48 @@ public class IngestionTests
         Assert.Equal((Status.Answered, "L-1", origin, new CallContent(240, "Call connected", null, "+19125550111")),
             (ours.Status, ours.ProviderId, ours.Origin, (CallContent)ours.Content));
         Assert.Null(bench.Ledger.Held.Single(c => c.ProviderId == "L-0").Origin);
+    }
+
+    private static MailSeen Letter(string id, string from, string to, string subject, DateTimeOffset at, bool inSent = false) =>
+        new(id, inSent, from, null, [to], [], subject, "<p>Hi</p>", "Hi", at);
+
+    [Fact]
+    public async Task Mail_is_held_once_in_the_direction_it_went()
+    {
+        var bench = new Bench().Current();
+        bench.History.Mail = _ => [
+            Letter("g-1", "Pat@Example.com", "inbox@example.com", "Question", Noon.AddMinutes(-50)),
+            Letter("g-2", "inbox@example.com", "pat@example.com", "Re: Question", Noon.AddMinutes(-40), inSent: true),
+            // The team's blind copy of an invoice another system sent: ours, going out to the customer.
+            Letter("g-3", "billing@example.com", "pat@example.com", "Your invoice", Noon.AddMinutes(-30))];
+
+        var report = await bench.Ingestion.Mail(default);
+        var again = await bench.Ingestion.Mail(default);
+
+        Assert.Equal((3, 3, 0, 0), (report.Seen, report.Added, again.Added, again.Changed));
+        Assert.Equal([(Direction.Inbound, Status.Received, "pat@example.com", "inbox@example.com"),
+                (Direction.Outbound, Status.Sent, "inbox@example.com", "pat@example.com"),
+                (Direction.Outbound, Status.Sent, "billing@example.com", "pat@example.com")],
+            bench.Ledger.Held.Select(c => (c.Direction, c.Status, c.From, c.To)));
+        Assert.All(bench.Ledger.Held, c => Assert.Equal(("gmail", (Origin?)null), (c.Provider, c.Origin)));
+        Assert.Equal(Noon, bench.Sources.Held[Source.Mailbox].ReadThrough);
+    }
+
+    [Fact]
+    public async Task The_mailbox_copy_of_an_email_this_service_sent_is_not_held_a_second_time()
+    {
+        var bench = new Bench().Current();
+        var sent = Outbound.Email(Guid.NewGuid(), new Origin("billing-app", "k1", "h", "pat", null), Purpose.Transactional, Book.Senders,
+            "pat@example.com", "Your invoice", "<p>Hi</p>", null, [], [], Noon.AddMinutes(-30)).Settled(new ProviderAnswer(ProviderOutcome.Accepted, "re-1"), Noon.AddMinutes(-30));
+        bench.Ledger.Held.Add(sent);
+        bench.History.Mail = _ => [
+            Letter("g-1", "billing@example.com", "pat@example.com", "Your invoice", Noon.AddMinutes(-29)),
+            Letter("g-2", "billing@example.com", "pat@example.com", "Your statement", Noon.AddMinutes(-29))];
+
+        var report = await bench.Ingestion.Mail(default);
+
+        Assert.Equal((2, 1, 0), (report.Seen, report.Added, report.Changed));
+        Assert.Equal(["Your invoice", "Your statement"], bench.Ledger.Held.Select(c => ((EmailContent)c.Content).Subject));
+        Assert.Equal(sent, bench.Ledger.Held[0]);
     }
 }

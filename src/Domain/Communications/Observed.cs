@@ -16,6 +16,12 @@ public sealed record CallSeen(
     string ProviderId, Direction Direction, string? From, string? To, DateTimeOffset StartedAt, int DurationSeconds,
     string? Result, string? RecordingId = null);
 
+/// <summary>One message as a mailbox holds it. <see cref="InSent"/> is true when the mailbox filed it as sent from
+/// there. <see cref="To"/> is everyone it was addressed to, in order.</summary>
+public sealed record MailSeen(
+    string ProviderId, bool InSent, string? From, string? FromName, IReadOnlyList<string> To, IReadOnlyList<string> Cc,
+    string Subject, string? Html, string? Text, DateTimeOffset At);
+
 /// <summary>What the email provider reports of an email after taking it.</summary>
 public enum EmailEvent { Sent, Delivered, Delayed, Bounced, Complained, Failed, Suppressed }
 
@@ -91,6 +97,41 @@ public static class Observed
     /// <summary>True when the email went to its recipient and nobody else.</summary>
     public static bool SoleRecipient(Communication email) =>
         email.Content is EmailContent { Cc.Count: 0, Bcc.Count: 0 };
+
+    /// <summary>
+    /// A message found in a mailbox. It is ours going out when the mailbox filed it as sent, or when it is from one
+    /// of our own addresses (the team's blind copy of something a system sent); anything else came in. The first
+    /// address it was to is its recipient; the rest are copies.
+    /// </summary>
+    public static Communication Mail(Guid id, MailSeen seen, IReadOnlySet<string> ours)
+    {
+        var from = Address(seen.From);
+        var to = seen.To.Select(Address).Where(a => a.Length > 0).Distinct().ToArray();
+        var outbound = seen.InSent || ours.Contains(from);
+        return new()
+        {
+            Id = id, Channel = Channel.Email, Direction = outbound ? Direction.Outbound : Direction.Inbound, Purpose = null,
+            From = from, To = to.FirstOrDefault() ?? "",
+            Content = new EmailContent(seen.Subject.Trim(), seen.Html ?? "", seen.Text,
+                [.. to.Skip(1).Concat(seen.Cc.Select(Address)).Where(a => a.Length > 0 && a != to[0]).Distinct()], [], null, Word(seen.FromName)),
+            Status = outbound ? Status.Sent : Status.Received, Provider = Outbound.Gmail, ProviderId = seen.ProviderId,
+            OccurredAt = seen.At, AttemptedAt = seen.At, SentAt = outbound ? seen.At : null,
+        };
+    }
+
+    /// <summary>How far apart our record of a send and the mailbox's copy of it can be.</summary>
+    public static readonly TimeSpan CopyWithin = TimeSpan.FromMinutes(10);
+
+    /// <summary>True when a mailbox message is the copy of an email this service sent: we already hold that email,
+    /// so the copy is not a second communication. Same recipient, same subject, minutes apart.</summary>
+    public static bool IsCopyOf(Communication sent, Communication mail) =>
+        sent is { Channel: Channel.Email, Direction: Direction.Outbound, Origin: not null, Content: EmailContent ours } &&
+        mail is { Channel: Channel.Email, Direction: Direction.Outbound, Content: EmailContent theirs } &&
+        sent.To == mail.To && string.Equals(ours.Subject.Trim(), theirs.Subject, StringComparison.Ordinal) &&
+        (mail.OccurredAt - sent.OccurredAt).Duration() <= CopyWithin;
+
+    private static string Address(string? raw) =>
+        EmailAddress.Parse(raw) is { IsSuccess: true } address ? address.Value.Value : (raw ?? "").Trim().ToLowerInvariant();
 
     public static Communication Call(Guid id, CallSeen seen) => new()
     {

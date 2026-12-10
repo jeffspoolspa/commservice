@@ -36,6 +36,15 @@ public interface ICallLog
     IAsyncEnumerable<CallSeen> Read(Window window, CancellationToken ct);
 }
 
+/// <summary>A mailbox we read: what came in and what was sent from it. Read only.</summary>
+public interface IMailbox
+{
+    /// <summary>The mailbox's own address, lower-cased; null when none is configured.</summary>
+    string? Address { get; }
+
+    IAsyncEnumerable<MailSeen> Read(Window window, CancellationToken ct);
+}
+
 /// <summary>How far each provider history has been read, kept by the Ledger.</summary>
 public interface ISources
 {
@@ -86,6 +95,9 @@ public interface ILedger
     /// <summary>Calls we placed to this number since <paramref name="since"/> that nothing has yet said the outcome
     /// of, oldest first.</summary>
     Task<IReadOnlyList<Communication>> PlacedCalls(string to, DateTimeOffset since, CancellationToken ct);
+
+    /// <summary>Emails callers asked us to send to this address between the two moments.</summary>
+    Task<IReadOnlyList<Communication>> SentEmails(string to, DateTimeOffset from, DateTimeOffset until, CancellationToken ct);
 
     Task<Communication?> Find(Guid id, CancellationToken ct);
 
