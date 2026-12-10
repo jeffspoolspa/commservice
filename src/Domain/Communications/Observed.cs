@@ -106,9 +106,29 @@ public static class Observed
     public static Communication? Call(Communication held, CallSeen seen)
     {
         var fresh = Call(held.Id, seen);
-        return held.Status == fresh.Status && Equals(held.Content, fresh.Content) ? null
-            : held with { Status = fresh.Status, Content = fresh.Content };
+        // The staff phone we rang first is ours to remember; the log does not carry it.
+        var content = (CallContent)fresh.Content with { Ring = (held.Content as CallContent)?.Ring };
+        return held.Status == fresh.Status && Equals(held.Content, content) ? null
+            : held with { Status = fresh.Status, Content = content };
     }
+
+    /// <summary>How long after we ask for a call its record can start in the carrier's log: the staff phone rings
+    /// first, and somebody has to pick it up.</summary>
+    public static readonly TimeSpan PlacedWithin = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// True when a call in the log is the one we placed: ours is still only Sent (nothing has said how it went),
+    /// it went out to the same number, and the log's call started in the minutes after we asked. The carrier's id
+    /// for the request is not the log's id for the call, so this is the only way to know them as one.
+    /// </summary>
+    public static bool IsPlaced(Communication placed, CallSeen seen) =>
+        placed is { Channel: Channel.Call, Direction: Direction.Outbound, Status: Status.Sent, Origin: not null } &&
+        seen.Direction == Direction.Outbound && placed.To == Party(seen.To) &&
+        seen.StartedAt >= placed.OccurredAt.AddMinutes(-1) && seen.StartedAt <= placed.OccurredAt + PlacedWithin;
+
+    /// <summary>The call we placed, as the log shows it went. It takes the log's id, so later reads find it by that.</summary>
+    public static Communication Placed(Communication placed, CallSeen seen) =>
+        (Call(placed, seen) ?? placed) with { ProviderId = seen.ProviderId };
 
     /// <summary>How a call went, from the carrier's word for how it ended. A word we do not know is a call nobody
     /// answered: Missed, with the word kept beside it.</summary>

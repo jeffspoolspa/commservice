@@ -17,6 +17,10 @@ public sealed record SendText(
     string? To, string? Body, Purpose? Purpose, string? Reason = null, string? Actor = null,
     IReadOnlyList<ReferenceAsk>? References = null);
 
+public sealed record PlaceCall(
+    string? To, Purpose? Purpose, string? Ring = null, string? Reason = null, string? Actor = null,
+    IReadOnlyList<ReferenceAsk>? References = null);
+
 public sealed record SendEmail(
     string? To, string? Subject, string? Html, Purpose? Purpose, string? Text = null, IReadOnlyList<string>? Cc = null,
     string? Reason = null, string? Actor = null, IReadOnlyList<ReferenceAsk>? References = null);
@@ -26,7 +30,7 @@ public sealed record SendEmail(
 /// record on a repeat, asked again only when the Domain says that is safe (<see cref="Sends.Of"/>). The answer is
 /// always the communication, whether it went or not; a Result failure means nothing was recorded.
 /// </summary>
-public sealed class Sender(ILedger ledger, ISuppressions suppressions, IEmailSender emails, ITextCarrier texts, SenderBook senders,
+public sealed class Sender(ILedger ledger, ISuppressions suppressions, IEmailSender emails, ITextCarrier texts, ICallCarrier calls, SenderBook senders,
     TimeProvider clock, ILogger<Sender> log)
 {
     public async Task<Result<Communication>> Text(string caller, string key, SendText ask, CancellationToken ct)
@@ -42,6 +46,19 @@ public sealed class Sender(ILedger ledger, ISuppressions suppressions, IEmailSen
         var fresh = Outbound.Text(Guid.CreateVersion7(now), origin, purpose, senders, ask.To, ask.Body,
             references.Value, now);
         return await Run(fresh, text => texts.Send(text, ct), ct);
+    }
+
+    public async Task<Result<Communication>> Call(string caller, string key, PlaceCall ask, CancellationToken ct)
+    {
+        if (BadKey(key)) return Result.Failure<Communication>(Errors.KeyRequired);
+        if (ask.Purpose is not { } purpose) return Result.Failure<Communication>(Errors.PurposeRequired);
+        var references = References(ask.References);
+        if (references.IsFailure) return Result.Failure<Communication>(references.Error);
+
+        var now = clock.GetUtcNow();
+        var origin = new Origin(caller, key, Hash("call", ask), Actor(ask.Actor, caller), ask.Reason);
+        var fresh = Outbound.Call(Guid.CreateVersion7(now), origin, purpose, senders, ask.To, ask.Ring, references.Value, now);
+        return await Run(fresh, call => calls.Place(call, ct), ct);
     }
 
     public async Task<Result<Communication>> Email(string caller, string key, SendEmail ask, CancellationToken ct)

@@ -152,4 +152,28 @@ public class IngestionTests
             (held.ContactPoint, held.Scope, held.Cause, held.At));
         Assert.NotNull(held.Communication);
     }
+
+    [Fact]
+    public async Task A_call_we_placed_is_found_in_the_log_and_becomes_how_it_went()
+    {
+        var bench = new Bench().Current();
+        var origin = new Origin("billing-app", "c1", "h", "pat", "callback");
+        var placed = Outbound.Call(Guid.NewGuid(), origin, Purpose.Transactional, Book.Senders, "9125550142", null, [], Noon.AddMinutes(-30))
+            .Settled(new ProviderAnswer(ProviderOutcome.Accepted, "ringout:77"), Noon.AddMinutes(-30));
+        bench.Ledger.Held.Add(placed);
+        var logged = new CallSeen("L-1", Direction.Outbound, "+19125550100", "+19125550142", Noon.AddMinutes(-29), 240, "Call connected");
+        // Another call to the same number an hour before we asked is not ours.
+        bench.History.Calls = _ => [logged, logged with { ProviderId = "L-0", StartedAt = Noon.AddMinutes(-95) }];
+
+        var report = await bench.Ingestion.Calls(default);
+        var again = await bench.Ingestion.Calls(default);
+
+        Assert.Equal((1, 1), (report.Added, report.Changed));
+        Assert.Equal((0, 0), (again.Added, again.Changed));
+        Assert.Equal(2, bench.Ledger.Held.Count);
+        var ours = bench.Ledger.Held.Single(c => c.Id == placed.Id);
+        Assert.Equal((Status.Answered, "L-1", origin, new CallContent(240, "Call connected", null, "+19125550111")),
+            (ours.Status, ours.ProviderId, ours.Origin, (CallContent)ours.Content));
+        Assert.Null(bench.Ledger.Held.Single(c => c.ProviderId == "L-0").Origin);
+    }
 }

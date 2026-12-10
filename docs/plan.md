@@ -25,7 +25,11 @@
    - 3b, to do: the jpsbilling Gmail mailbox, three months back; query by address.
    - To confirm on the real account: whether a bounce report says which recipient bounced. Until then an email
      with a cc or a blind copy takes only a delivery from a report, and nobody on it is suppressed.
-4. **Calls out and events.** PlaceCall (RingOut). Events out to callers.
+4. **Calls out and events.**
+   - 4a, built: PlaceCall (RingOut) as `POST /v1/calls`; the placed call is matched to its call-log record (same
+     number, started within ten minutes of the ask) and becomes how it went. Checked with the outbox and a scripted
+     RingCentral only; no real call placed.
+   - 4b, to do: events out to callers.
 
 ## Decisions (Carter, 2026-12-10)
 
@@ -42,4 +46,5 @@
 ## Open
 
 - The marketing sending domain: a subdomain of jeffspoolspa.com, or a separate domain.
-- Who is rung first on PlaceCall: the caller names the staff extension, or a default per office.
+- Who is rung first on PlaceCall: built as the caller naming a phone (`ring`), else one default
+  (`Senders__RingFirst`). A default per office is not built.

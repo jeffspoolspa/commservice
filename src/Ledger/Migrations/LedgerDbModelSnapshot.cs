@@ -174,6 +174,10 @@ namespace Ledger.Migrations
                         .HasColumnType("text")
                         .HasColumnName("reply_to");
 
+                    b.Property<string>("RingFirst")
+                        .HasColumnType("text")
+                        .HasColumnName("ring_first");
+
                     b.Property<DateTimeOffset?>("SentAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("sent_at");

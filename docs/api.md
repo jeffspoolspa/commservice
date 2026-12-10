@@ -30,6 +30,18 @@ One key is one communication: repeating a request never sends a second message.
   stored and filtered by, never interpreted.
 - The service renders nothing. `html`, `text` and `body` go as given.
 
+### `POST /v1/calls`
+
+`{ "to": "912-555-0142", "purpose": "transactional", "ring": "912-555-0199", "reason": "callback", "actor": "…", "references": [] }`
+
+Places a call between a staff phone and the customer: the carrier rings `ring` first, and when that is answered
+it rings `to`, who sees our line. `ring` is optional; without it the configured default phone is rung. It is not
+an automated voice call.
+
+`sent` means the carrier started ringing. How the call went arrives minutes later from the call log: the same
+communication becomes `answered`, `missed` or `voicemail`, with its duration. A call that may have rung is never
+placed again under its key, as with a text.
+
 ### The answer to a send
 
 The answer is always the communication (the shape under Reading, without its body), whether it went or not:
@@ -64,7 +76,7 @@ One communication whole:
     "status": "sent", "from": "…", "to": "pat@example.com", "subject": "Your invoice", "provider": "resend",
     "providerId": "…", "failure": null, "reason": "invoice_sent", "actor": "…", "caller": "…",
     "references": [{ "kind": "invoice", "id": "INV-1" }], "occurredAt": "…", "sentAt": "…", "deliveredAt": null,
-    "durationSeconds": null, "callResult": null, "recordingId": null },
+    "durationSeconds": null, "callResult": null, "recordingId": null, "ring": null },
   "html": "<p>…</p>", "text": null, "body": null, "cc": [], "bcc": [], "replyTo": "…", "fromName": "…",
   "providerDetail": null }
 ```
@@ -153,4 +165,4 @@ its signature is the provider's (401 otherwise; 503 while no signing secret is c
 
 ## Not yet
 
-Placing calls, mail in and events out: slices 3b and 4 (`docs/plan.md`).
+Mail in and events out: slices 3b and 4b (`docs/plan.md`).

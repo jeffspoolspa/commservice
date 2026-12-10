@@ -24,11 +24,21 @@ public sealed class Ingestion(ILedger ledger, ISources sources, ISuppressions su
 
     public Task<SyncReport> Calls(CancellationToken ct) =>
         Sync(Source.Calls, calls.Read, seen => seen.ProviderId, seen => seen.StartedAt,
-            (id, seen) => Observed.Call(id, seen), Observed.Call, ct);
+            (id, seen) => Observed.Call(id, seen), Observed.Call, ct, Placed);
+
+    /// <summary>The call we placed that this log record is, brought up to date; false when it is nobody's.</summary>
+    private async Task<bool> Placed(CallSeen seen, CancellationToken ct)
+    {
+        if (seen.Direction != Direction.Outbound || Observed.Call(Guid.Empty, seen).To is not { Length: > 0 } to) return false;
+        foreach (var placed in await ledger.PlacedCalls(to, seen.StartedAt - Observed.PlacedWithin, ct))
+            if (Observed.IsPlaced(placed, seen) && await ledger.Swap(placed, Observed.Placed(placed, seen), ct)) return true;
+        return false;
+    }
 
     private async Task<SyncReport> Sync<TSeen>(string key, Func<Window, CancellationToken, IAsyncEnumerable<TSeen>> read,
         Func<TSeen, string> providerId, Func<TSeen, DateTimeOffset> at, Func<Guid, TSeen, Communication?> fresh,
-        Func<Communication, TSeen, Communication?> changed, CancellationToken ct)
+        Func<Communication, TSeen, Communication?> changed, CancellationToken ct,
+        Func<TSeen, CancellationToken, Task<bool>>? ours = null)
     {
         var source = await sources.Get(key, ct);
         var (seen, added, moved) = (0, 0, 0);
@@ -46,7 +56,8 @@ public sealed class Ingestion(ILedger ledger, ISources sources, ISuppressions su
                 {
                     seen++;
                     var held = await ledger.FindByProvider(Outbound.RingCentral, providerId(one), ct);
-                    if (held is null)
+                    if (held is null && ours is not null && await ours(one, ct)) moved++;
+                    else if (held is null)
                     {
                         // The id is of the moment it happened, so ids sort as the history does.
                         // Null: too new to tell whose it is; the next read takes it.

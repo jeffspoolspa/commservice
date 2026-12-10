@@ -65,6 +65,7 @@ namespace Ledger.Migrations
                     duration_seconds = table.Column<int>(type: "integer", nullable: true),
                     call_result = table.Column<string>(type: "text", nullable: true),
                     recording_id = table.Column<string>(type: "text", nullable: true),
+                    ring_first = table.Column<string>(type: "text", nullable: true),
                     occurred_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
                     attempted_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
                     sent_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),

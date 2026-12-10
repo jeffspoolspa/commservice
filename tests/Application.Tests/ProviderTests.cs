@@ -94,6 +94,26 @@ public class ProviderTests
     }
 
     [Fact]
+    public async Task RingCentral_is_asked_to_ring_the_staff_phone_then_the_customer_showing_our_line()
+    {
+        var wire = new Wire((request, _) => request.RequestUri!.AbsolutePath.EndsWith("/oauth/token")
+            ? Wire.Json(200, """{"access_token":"tok","expires_in":3600}""")
+            : Wire.Json(200, """{"id":"Y3MxNzE4","status":{"callStatus":"InProgress"}}"""));
+        var monitor = new Monitor<ProviderOptions>(Configured());
+        var call = Outbound.Call(Guid.CreateVersion7(), Origin, Purpose.Transactional, Book.Senders, "9125550142", null, [], Noon);
+
+        var answer = await new RingCentralCallCarrier(wire, monitor, new RingCentralSession(wire, monitor, new Clock(Noon))).Place(call, default);
+
+        Assert.Equal((ProviderOutcome.Accepted, "ringout:Y3MxNzE4"), (answer.Outcome, answer.ProviderId));
+        var (request, body) = wire.Sent[1];
+        Assert.Equal("https://rc.test/restapi/v1.0/account/~/extension/~/ring-out", request.RequestUri!.ToString());
+        var sent = JsonDocument.Parse(body).RootElement;
+        Assert.Equal(("+19125550111", "+19125550142", "+19125550100", true),
+            (sent.GetProperty("from").GetProperty("phoneNumber").GetString(), sent.GetProperty("to").GetProperty("phoneNumber").GetString(),
+             sent.GetProperty("callerId").GetProperty("phoneNumber").GetString(), sent.GetProperty("playPrompt").GetBoolean()));
+    }
+
+    [Fact]
     public async Task A_token_ringcentral_will_not_give_means_nothing_was_sent()
     {
         var wire = new Wire((_, _) => Wire.Json(400, """{"error":"invalid_grant"}"""));

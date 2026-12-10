@@ -12,17 +12,20 @@ public sealed class SenderSettings
     public EmailSenderSettings? Transactional { get; set; }
     public EmailSenderSettings? Marketing { get; set; }
     public string? TextLine { get; set; }
+    /// <summary>The staff phone a placed call rings first when the caller names none.</summary>
+    public string? RingFirst { get; set; }
 
     public SenderBook Book()
     {
-        string? line = null;
-        if (!string.IsNullOrWhiteSpace(TextLine))
-        {
-            var parsed = PhoneNumber.Parse(TextLine);
-            line = parsed.IsSuccess ? parsed.Value.Value
-                : throw new InvalidOperationException("Senders:TextLine is not a phone number");
-        }
-        return new SenderBook(Email(Transactional, nameof(Transactional)), Email(Marketing, nameof(Marketing)), line);
+        return new SenderBook(Email(Transactional, nameof(Transactional)), Email(Marketing, nameof(Marketing)),
+            Phone(TextLine, "Senders:TextLine"), Phone(RingFirst, "Senders:RingFirst"));
+    }
+
+    private static string? Phone(string? value, string key)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        var parsed = PhoneNumber.Parse(value);
+        return parsed.IsSuccess ? parsed.Value.Value : throw new InvalidOperationException($"{key} is not a phone number");
     }
 
     private static EmailSender? Email(EmailSenderSettings? settings, string name)

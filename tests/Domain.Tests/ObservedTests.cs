@@ -127,4 +127,41 @@ public class ObservedTests
         Assert.Equal((Noon, Noon.AddMinutes(5), "ringcentral 503"), (failed.ReadThrough!.Value, failed.LastRunAt!.Value, failed.LastFailure));
         Assert.Null(failed.Read(new Window(Noon, Noon.AddMinutes(10)), Noon.AddMinutes(10)).LastFailure);
     }
+
+    [Fact]
+    public void A_placed_call_needs_a_line_to_show_and_a_phone_to_ring()
+    {
+        var origin = new Origin("billing-app", "c1", "h", "pat", null);
+        var book = new SenderBook(null, null, "+19125550100", "+19125550111");
+        Communication Call(SenderBook senders, string? to = "9125550142", string? ring = null) =>
+            Outbound.Call(Guid.NewGuid(), origin, Purpose.Transactional, senders, to, ring, [], Noon);
+
+        Assert.Equal((Status.Requested, "+19125550100", "+19125550142", new CallContent(0, null, null, "+19125550111")),
+            (Call(book).Status, Call(book).From, Call(book).To, (CallContent)Call(book).Content));
+        Assert.Equal(Failure.SenderNotConfigured, Call(book with { RingFirst = null }).Failure!.Code);
+        Assert.Equal(Failure.SenderNotConfigured, Call(book with { TextLine = null }).Failure!.Code);
+        Assert.Equal(Status.Requested, Call(book with { RingFirst = null }, ring: "912-555-0199").Status);
+        Assert.Equal(Failure.InvalidPhone, Call(book, to: "12").Failure!.Code);
+        Assert.Equal(Failure.InvalidPhone, Call(book, ring: "desk").Failure!.Code);
+    }
+
+    [Fact]
+    public void A_logged_call_is_the_one_we_placed_only_to_the_same_number_soon_after_we_asked()
+    {
+        var placed = Outbound.Call(Guid.NewGuid(), new Origin("billing-app", "c1", "h", "pat", null), Purpose.Transactional,
+            new SenderBook(null, null, "+19125550100", "+19125550111"), "9125550142", null, [], Noon)
+            .Settled(new ProviderAnswer(ProviderOutcome.Accepted, "ringout:1"), Noon);
+        var seen = new CallSeen("L-1", Direction.Outbound, "+19125550100", "(912) 555-0142", Noon.AddMinutes(2), 60, "Call connected");
+
+        Assert.True(Observed.IsPlaced(placed, seen));
+        Assert.False(Observed.IsPlaced(placed, seen with { To = "+19125550143" }));
+        Assert.False(Observed.IsPlaced(placed, seen with { Direction = Direction.Inbound }));
+        Assert.False(Observed.IsPlaced(placed, seen with { StartedAt = Noon.AddMinutes(11) }));
+        Assert.False(Observed.IsPlaced(placed, seen with { StartedAt = Noon.AddMinutes(-5) }));
+
+        var went = Observed.Placed(placed, seen);
+        Assert.Equal((Status.Answered, "L-1", "+19125550111"), (went.Status, went.ProviderId, ((CallContent)went.Content).Ring));
+        // Once it has an outcome it is nobody's match again.
+        Assert.False(Observed.IsPlaced(went, seen with { ProviderId = "L-2" }));
+    }
 }

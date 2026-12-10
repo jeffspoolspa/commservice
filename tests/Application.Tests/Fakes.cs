@@ -42,6 +42,10 @@ internal sealed class MemoryLedger : ILedger
     public Task<Communication?> FindByProvider(string provider, string providerId, CancellationToken ct) =>
         Task.FromResult(Held.SingleOrDefault(c => c.Provider == provider && c.ProviderId == providerId));
 
+    public Task<IReadOnlyList<Communication>> PlacedCalls(string to, DateTimeOffset since, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<Communication>>([.. Held.Where(c => c is { Channel: Channel.Call, Direction: Direction.Outbound,
+            Status: Status.Sent, Origin: not null } && c.To == to && c.OccurredAt >= since).OrderBy(c => c.OccurredAt)]);
+
     public Task<Communication?> Find(Guid id, CancellationToken ct) => Task.FromResult(Held.SingleOrDefault(c => c.Id == id));
 
     public CommunicationQuery? Asked { get; private set; }
@@ -54,7 +58,7 @@ internal sealed class MemoryLedger : ILedger
 }
 
 /// <summary>Both providers. Answers what it is told to, or throws; counts what it was asked.</summary>
-internal sealed class Provider : IEmailSender, ITextCarrier
+internal sealed class Provider : IEmailSender, ITextCarrier, ICallCarrier
 {
     public Func<Communication, ProviderAnswer> Answer { get; set; } = _ => new(ProviderOutcome.Accepted, "p-1");
     public List<Communication> Asked { get; } = [];
@@ -65,6 +69,8 @@ internal sealed class Provider : IEmailSender, ITextCarrier
         Keys.Add(providerKey);
         return Send(email, ct);
     }
+
+    public Task<ProviderAnswer> Place(Communication call, CancellationToken ct) => Send(call, ct);
 
     public Task<ProviderAnswer> Send(Communication text, CancellationToken ct)
     {
@@ -128,7 +134,7 @@ internal static class Book
     internal static readonly SenderBook Senders = new(
         new EmailSender("billing@example.com", "The Family", "billing@example.com", ["billing@example.com"]),
         null,
-        "+19125550100");
+        "+19125550100", "+19125550111");
 
     /// <summary>Senders with no blind copy, so an email has its one recipient.</summary>
     internal static readonly SenderBook Plain = new(
