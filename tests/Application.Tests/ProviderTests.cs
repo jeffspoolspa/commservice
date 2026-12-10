@@ -9,7 +9,7 @@ namespace Application.Tests;
 public class ProviderTests
 {
     private static readonly DateTimeOffset Noon = new(2026, 12, 10, 12, 0, 0, TimeSpan.Zero);
-    private static readonly Origin Origin = new("jpsinternal", "k1", "h", "jpsinternal", null);
+    private static readonly Origin Origin = new("billing-app", "k1", "h", "billing-app", null);
 
     private static Communication Email() => Outbound.Email(Guid.CreateVersion7(), Origin, Purpose.Transactional, Book.Senders,
         "pat@example.com", "Your invoice", "<p>Hi</p>", null, [EmailAddress.Parse("sam@example.com").Value], [], Noon);

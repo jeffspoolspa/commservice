@@ -13,7 +13,7 @@ internal static class Make
         new EmailSender("news@news.example.com", "The Family", "billing@example.com", []),
         "+19125550100");
 
-    internal static Origin Origin(string hash = "h") => new("jpsinternal", "key-1", hash, "jpsinternal", "visit_reminder");
+    internal static Origin Origin(string hash = "h") => new("billing-app", "key-1", hash, "billing-app", "visit_reminder");
 
     internal static Communication Text(string? to = "912-555-0142", SenderBook? senders = null) =>
         Outbound.Text(Guid.CreateVersion7(Noon), Origin(), Purpose.Transactional, senders ?? Senders, to, "See you Tuesday.", [], Noon);

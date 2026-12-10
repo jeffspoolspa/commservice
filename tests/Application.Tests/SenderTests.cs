@@ -23,19 +23,19 @@ public class SenderTests
     [Fact]
     public async Task A_text_is_recorded_sent_and_answered_as_the_communication()
     {
-        var sent = (await _sender.Text("jpsinternal", "k1", Reminder, default)).Value;
+        var sent = (await _sender.Text("billing-app", "k1", Reminder, default)).Value;
 
         Assert.Equal((Status.Sent, "p-1", "+19125550142", "+19125550100"), (sent.Status, sent.ProviderId, sent.To, sent.From));
         Assert.Equal("visit:E-1", Assert.Single(sent.References).ToString());
-        Assert.Equal("jpsinternal", sent.Origin.Actor);     // nobody named: the caller is the actor
+        Assert.Equal("billing-app", sent.Origin.Actor);     // nobody named: the caller is the actor
         Assert.Equal(sent, Assert.Single(_ledger.Held));
     }
 
     [Fact]
     public async Task The_same_key_again_answers_from_the_record_and_sends_nothing()
     {
-        var first = (await _sender.Text("jpsinternal", "k1", Reminder, default)).Value;
-        var again = (await _sender.Text("jpsinternal", "k1", Reminder, default)).Value;
+        var first = (await _sender.Text("billing-app", "k1", Reminder, default)).Value;
+        var again = (await _sender.Text("billing-app", "k1", Reminder, default)).Value;
 
         Assert.Equal(first.Id, again.Id);
         Assert.Single(_provider.Asked);
@@ -45,16 +45,16 @@ public class SenderTests
     [Fact]
     public async Task The_same_key_from_another_caller_is_another_communication()
     {
-        await _sender.Text("jpsinternal", "k1", Reminder, default);
-        await _sender.Text("windmill", "k1", Reminder, default);
+        await _sender.Text("billing-app", "k1", Reminder, default);
+        await _sender.Text("scheduler", "k1", Reminder, default);
         Assert.Equal(2, _provider.Asked.Count);
     }
 
     [Fact]
     public async Task The_same_key_with_another_body_is_refused_and_sends_nothing()
     {
-        await _sender.Text("jpsinternal", "k1", Reminder, default);
-        var other = await _sender.Text("jpsinternal", "k1", Reminder with { Body = "See you Wednesday." }, default);
+        await _sender.Text("billing-app", "k1", Reminder, default);
+        var other = await _sender.Text("billing-app", "k1", Reminder with { Body = "See you Wednesday." }, default);
 
         Assert.Equal("idempotency_mismatch", other.Error.Code);
         Assert.Single(_provider.Asked);
@@ -65,7 +65,7 @@ public class SenderTests
     [InlineData(" ")]
     public async Task A_send_without_a_key_is_refused_and_records_nothing(string? key)
     {
-        Assert.Equal("idempotency_key_required", (await _sender.Text("jpsinternal", key!, Reminder, default)).Error.Code);
+        Assert.Equal("idempotency_key_required", (await _sender.Text("billing-app", key!, Reminder, default)).Error.Code);
         Assert.Empty(_ledger.Held);
     }
 
@@ -86,20 +86,20 @@ public class SenderTests
     [Fact]
     public async Task A_recipient_that_is_not_one_is_a_recorded_failure_that_names_no_recipient_and_asks_no_provider()
     {
-        var refused = (await _sender.Text("jpsinternal", "k1", Reminder with { To = "555-0142" }, default)).Value;
+        var refused = (await _sender.Text("billing-app", "k1", Reminder with { To = "555-0142" }, default)).Value;
 
         Assert.Equal((Status.Failed, Failure.InvalidPhone), (refused.Status, refused.Failure!.Code));
         Assert.Null(refused.Failure.Detail);
         Assert.Empty(_provider.Asked);
         Assert.Equal(refused.Id, Assert.Single(_ledger.Held).Id);
         // And the same key answers the same failure.
-        Assert.Equal(refused.Id, (await _sender.Text("jpsinternal", "k1", Reminder with { To = "555-0142" }, default)).Value.Id);
+        Assert.Equal(refused.Id, (await _sender.Text("billing-app", "k1", Reminder with { To = "555-0142" }, default)).Value.Id);
     }
 
     [Fact]
     public async Task A_marketing_email_with_no_marketing_sender_is_a_recorded_failure()
     {
-        var refused = (await _sender.Email("jpsinternal", "k1", Invoice with { Purpose = Purpose.Marketing }, default)).Value;
+        var refused = (await _sender.Email("billing-app", "k1", Invoice with { Purpose = Purpose.Marketing }, default)).Value;
         Assert.Equal((Status.Failed, Failure.SenderNotConfigured), (refused.Status, refused.Failure!.Code));
         Assert.Empty(_provider.Asked);
     }
@@ -108,9 +108,9 @@ public class SenderTests
     public async Task What_the_provider_refuses_is_failed_for_good_under_that_key()
     {
         _provider.Answer = _ => new(ProviderOutcome.Refused, null, "ringcentral 400: bad number +19125550142");
-        var refused = (await _sender.Text("jpsinternal", "k1", Reminder, default)).Value;
+        var refused = (await _sender.Text("billing-app", "k1", Reminder, default)).Value;
         _provider.Answer = _ => new(ProviderOutcome.Accepted, "p-2");
-        var again = (await _sender.Text("jpsinternal", "k1", Reminder, default)).Value;
+        var again = (await _sender.Text("billing-app", "k1", Reminder, default)).Value;
 
         Assert.Equal((Status.Failed, Failure.ProviderRefused), (refused.Status, refused.Failure!.Code));
         Assert.Equal(Status.Failed, again.Status);
@@ -121,10 +121,10 @@ public class SenderTests
     public async Task What_the_provider_did_not_take_is_sent_on_the_repeat()
     {
         _provider.Answer = _ => new(ProviderOutcome.NotTaken, null, "ringcentral 429");
-        var first = (await _sender.Text("jpsinternal", "k1", Reminder, default)).Value;
+        var first = (await _sender.Text("billing-app", "k1", Reminder, default)).Value;
         _provider.Answer = _ => new(ProviderOutcome.Accepted, "p-2");
         _clock.Now = Noon.AddMinutes(1);
-        var again = (await _sender.Text("jpsinternal", "k1", Reminder, default)).Value;
+        var again = (await _sender.Text("billing-app", "k1", Reminder, default)).Value;
 
         Assert.Equal((Status.Failed, Failure.ProviderNotTaken), (first.Status, first.Failure!.Code));
         Assert.Equal((Status.Sent, "p-2", first.Id), (again.Status, again.ProviderId, again.Id));
@@ -137,9 +137,9 @@ public class SenderTests
     public async Task A_text_that_got_no_answer_is_unconfirmed_and_never_sent_again()
     {
         _provider.Answer = _ => throw new HttpRequestException("connection reset");
-        var first = (await _sender.Text("jpsinternal", "k1", Reminder, default)).Value;
+        var first = (await _sender.Text("billing-app", "k1", Reminder, default)).Value;
         _provider.Answer = _ => new(ProviderOutcome.Accepted, "p-2");
-        var again = (await _sender.Text("jpsinternal", "k1", Reminder, default)).Value;
+        var again = (await _sender.Text("billing-app", "k1", Reminder, default)).Value;
 
         Assert.Equal(Status.Unconfirmed, first.Status);
         Assert.Equal(Status.Unconfirmed, again.Status);
@@ -150,10 +150,10 @@ public class SenderTests
     public async Task An_email_that_got_no_answer_is_asked_again_under_the_same_provider_key()
     {
         _provider.Answer = _ => new(ProviderOutcome.Unanswered, null, "resend 502");
-        var first = (await _sender.Email("jpsinternal", "k1", Invoice, default)).Value;
+        var first = (await _sender.Email("billing-app", "k1", Invoice, default)).Value;
         _provider.Answer = _ => new(ProviderOutcome.Accepted, "re-1");
         _clock.Now = Noon.AddMinutes(1);
-        var again = (await _sender.Email("jpsinternal", "k1", Invoice, default)).Value;
+        var again = (await _sender.Email("billing-app", "k1", Invoice, default)).Value;
 
         Assert.Equal(Status.Unconfirmed, first.Status);
         Assert.Equal((Status.Sent, first.Id), (again.Status, again.Id));
@@ -167,10 +167,10 @@ public class SenderTests
         Result? during = null;
         _provider.Answer = _ =>
         {
-            during = _sender.Text("jpsinternal", "k1", Reminder, default).GetAwaiter().GetResult();
+            during = _sender.Text("billing-app", "k1", Reminder, default).GetAwaiter().GetResult();
             return new(ProviderOutcome.Accepted, "p-1");
         };
-        await _sender.Text("jpsinternal", "k1", Reminder, default);
+        await _sender.Text("billing-app", "k1", Reminder, default);
 
         Assert.Equal("in_progress", during!.Error.Code);
         Assert.Single(_provider.Asked);
@@ -179,11 +179,11 @@ public class SenderTests
     [Fact]
     public async Task A_text_whose_process_died_mid_send_becomes_unconfirmed_on_the_repeat()
     {
-        _ledger.Held.Add(Outbound.Text(Guid.CreateVersion7(), new Origin("jpsinternal", "k1", Sender.Hash("text", Reminder), "jpsinternal", null),
+        _ledger.Held.Add(Outbound.Text(Guid.CreateVersion7(), new Origin("billing-app", "k1", Sender.Hash("text", Reminder), "billing-app", null),
             Purpose.Transactional, Book.Senders, Reminder.To, Reminder.Body!, [], Noon));
         _clock.Now = Noon.AddMinutes(10);
 
-        var again = (await _sender.Text("jpsinternal", "k1", Reminder, default)).Value;
+        var again = (await _sender.Text("billing-app", "k1", Reminder, default)).Value;
 
         Assert.Equal((Status.Unconfirmed, Failure.ProviderUnanswered), (again.Status, again.Failure!.Code));
         Assert.Empty(_provider.Asked);
@@ -193,7 +193,7 @@ public class SenderTests
     [Fact]
     public async Task An_email_goes_as_the_transactional_sender_with_the_team_copied_blind()
     {
-        var sent = (await _sender.Email("jpsinternal", "k1", Invoice with { Cc = ["Sam@Example.com"] }, default)).Value;
+        var sent = (await _sender.Email("billing-app", "k1", Invoice with { Cc = ["Sam@Example.com"] }, default)).Value;
         var content = (EmailContent)sent.Content;
 
         Assert.Equal(("billing@example.com", "pat@example.com", Status.Sent), (sent.From, sent.To, sent.Status));

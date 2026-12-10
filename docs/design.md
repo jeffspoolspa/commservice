@@ -1,6 +1,6 @@
 # commsservice — design
 
-The one door to email, text and calls, as ionservice is to ION and qboservice is to QuickBooks. Callers never learn
+The one door to email, text and calls, for any system that holds a caller key. Callers never learn
 that Resend, Gmail or RingCentral exist. Own repo, own Postgres database, one key per caller.
 
 ## Boundary
@@ -81,5 +81,5 @@ that Resend, Gmail or RingCentral exist. Own repo, own Postgres database, one ke
 
 ## Not in v1
 
-Templates and brand (they stay in jpsinternal). Receiving mail through Resend: marketing mail carries the jpsbilling
+Templates and brand (the caller's own; the service sends what it is given). Receiving mail through Resend: marketing mail carries the jpsbilling
 mailbox as Reply-To, so replies are ingested there. Outlook. Call recordings and transcripts. Automated voice.
