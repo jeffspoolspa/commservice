@@ -91,6 +91,26 @@ namespace Ledger.Migrations
                 });
 
             migrationBuilder.CreateTable(
+                name: "suppressions",
+                schema: "comms",
+                columns: table => new
+                {
+                    id = table.Column<long>(type: "bigint", nullable: false)
+                        .Annotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.IdentityByDefaultColumn),
+                    contact_point = table.Column<string>(type: "text", nullable: false),
+                    scope = table.Column<string>(type: "text", nullable: false),
+                    cause = table.Column<string>(type: "text", nullable: false),
+                    communication_id = table.Column<Guid>(type: "uuid", nullable: true),
+                    note = table.Column<string>(type: "text", nullable: true),
+                    created_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
+                    lifted_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_suppressions", x => x.id);
+                });
+
+            migrationBuilder.CreateTable(
                 name: "communication_references",
                 schema: "comms",
                 columns: table => new
@@ -165,6 +185,14 @@ namespace Ledger.Migrations
                 schema: "comms",
                 table: "communications",
                 columns: new[] { "to_address", "occurred_at" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_suppressions_contact_point_scope",
+                schema: "comms",
+                table: "suppressions",
+                columns: new[] { "contact_point", "scope" },
+                unique: true,
+                filter: "lifted_at is null");
         }
 
         /// <inheritdoc />
@@ -180,6 +208,10 @@ namespace Ledger.Migrations
 
             migrationBuilder.DropTable(
                 name: "sources",
+                schema: "comms");
+
+            migrationBuilder.DropTable(
+                name: "suppressions",
                 schema: "comms");
 
             migrationBuilder.DropTable(

@@ -15,8 +15,9 @@ public class IngestionTests
         public MemoryLedger Ledger { get; } = new();
         public MemorySources Sources { get; } = new();
         public History History { get; } = new();
+        public MemorySuppressions Suppressions { get; } = new();
         public Clock Clock { get; } = new(Noon);
-        public Ingestion Ingestion => new(Ledger, Sources, History, History, Clock, NullLogger<Ingestion>.Instance);
+        public Ingestion Ingestion => new(Ledger, Sources, Suppressions, History, History, Clock, NullLogger<Ingestion>.Instance);
 
         /// <summary>As if a read ended ten minutes ago, so the next read is one window.</summary>
         public Bench Current()
@@ -90,7 +91,7 @@ public class IngestionTests
     }
 
     [Fact]
-    public async Task A_read_that_fails_keeps_what_it_read_and_reads_that_window_again()
+    public async Task A_read_that_fails_does_not_count_its_window_as_read_and_reads_it_again()
     {
         var bench = new Bench().Current();
         var before = bench.Sources.Held[Source.Texts].ReadThrough;
@@ -98,13 +99,13 @@ public class IngestionTests
 
         var report = await bench.Ingestion.Texts(default);
 
-        Assert.Equal((1, "ringcentral 503 reading /x"), (report.Added, report.Failure));
+        Assert.Equal((0, "ringcentral 503 reading /x"), (report.Added, report.Failure));
         Assert.Equal((before, "ringcentral 503 reading /x"), (bench.Sources.Held[Source.Texts].ReadThrough, bench.Sources.Held[Source.Texts].LastFailure));
 
         bench.History.Texts = _ => [In("1", Noon.AddMinutes(-30)), In("2", Noon.AddMinutes(-20))];
         var next = await bench.Ingestion.Texts(default);
         Assert.Equal(bench.History.Asked[0], bench.History.Asked[1]);
-        Assert.Equal((1, (string?)null, (string?)null), (next.Added, next.Failure, bench.Sources.Held[Source.Texts].LastFailure));
+        Assert.Equal((2, (string?)null, (string?)null), (next.Added, next.Failure, bench.Sources.Held[Source.Texts].LastFailure));
 
         static IEnumerable<TextSeen> Broken()
         {
@@ -130,5 +131,25 @@ public class IngestionTests
         // The call log is read on its own cursor.
         Assert.Equal(Noon, bench.Sources.Held[Source.Calls].ReadThrough);
         Assert.Equal(Noon.AddMinutes(-10), bench.Sources.Held[Source.Texts].ReadThrough);
+    }
+
+    [Fact]
+    public async Task A_stop_reply_suppresses_the_number_and_a_later_start_lifts_it_whatever_order_they_are_read_in()
+    {
+        var bench = new Bench().Current();
+        // Newest first, as a provider may answer.
+        bench.History.Texts = _ => [
+            In("3", Noon.AddMinutes(-30)) with { From = "+19125550177", Body = "stop" },
+            In("2", Noon.AddMinutes(-20)) with { Body = "START" },
+            In("1", Noon.AddMinutes(-40)) with { Body = "Stop." }];
+
+        await bench.Ingestion.Texts(default);
+        // Read again: a STOP already held suppresses nobody anew.
+        await bench.Ingestion.Texts(default);
+
+        var held = Assert.Single(bench.Suppressions.Held);
+        Assert.Equal(("+19125550177", Domain.Suppressions.Scope.All, Domain.Suppressions.Causes.StopReply, Noon.AddMinutes(-30)),
+            (held.ContactPoint, held.Scope, held.Cause, held.At));
+        Assert.NotNull(held.Communication);
     }
 }

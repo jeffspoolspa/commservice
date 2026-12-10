@@ -34,8 +34,9 @@ that Resend, Gmail or RingCentral exist. Own repo, own Postgres database, one ke
 - **Source** (a line's texts, the call log, a Mailbox). Holds how far it has been read. Only its own sync moves
   that, and only past a stretch it read whole; each read starts a little before the last one ended, because a
   provider's history is not final when first read.
-- **Suppression.** Made by a STOP reply, a hard bounce, a spam complaint or an unsubscribe. A marketing unsubscribe
-  never blocks a transactional send.
+- **Suppression.** Made by a STOP reply, a hard bounce, a spam complaint, the provider's own refusal, or a caller
+  (an unsubscribe it took, a person's decision). One in force per contact point and scope; a lifted one stays as
+  history. A marketing unsubscribe never blocks a transactional send.
 
 ## Rules
 
@@ -49,6 +50,12 @@ that Resend, Gmail or RingCentral exist. Own repo, own Postgres database, one ke
 - What a provider's answer means is the domain's to say: 401, 403, 408 and 429 are the request not taken; any other
   4xx is a refusal of the message; no answer, a 5xx, or a success that names no message is Unconfirmed.
 - A send to a suppressed contact point is refused before any provider is called, and the refusal is recorded.
+  Only the recipient is checked, not a cc.
+- A hard bounce, a complaint and the provider's own refusal each suppress everything to that address, not only
+  marketing: the provider refuses it from then on, and sending to it again costs the sending domain its standing.
+- A provider's report names an email, not which recipient it is about. For an email with more than one recipient
+  only a delivery is taken from it, and nobody is suppressed.
+- A callback is taken only when its signature is the provider's and it is recent.
 - A send says whether it is marketing or transactional, always; it is never guessed. The scope of suppression and
   the Sender follow from that. A purpose with no Sender configured is a send refused.
 - A refused or failed recipient is never written into an error text.
@@ -81,12 +88,12 @@ that Resend, Gmail or RingCentral exist. Own repo, own Postgres database, one ke
 | `ITextCarrier` | RingCentral |
 | `ICallCarrier` | RingCentral |
 | `ITextLog`, `ICallLog` | RingCentral (message store, company call log) |
-| `ISources` | Postgres |
+| `ISources`, `ISuppressions` | Postgres |
 | `ILedger` | Postgres |
 
 ## API
 
-`docs/api.md` is the API as built. Still to come: `POST /v1/calls` and `POST /v1/hooks/resend` (provider callbacks).
+`docs/api.md` is the API as built. Still to come: `POST /v1/calls`.
 
 ## Not in v1
 

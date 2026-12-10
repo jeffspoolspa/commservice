@@ -73,6 +73,25 @@ internal sealed class Provider : IEmailSender, ITextCarrier
     }
 }
 
+/// <summary>Suppressions in memory: one in force per contact point and scope.</summary>
+internal sealed class MemorySuppressions : ISuppressions
+{
+    public List<Domain.Suppressions.Suppression> Held { get; } = [];
+
+    public Task<IReadOnlyList<Domain.Suppressions.Suppression>> Active(string contactPoint, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<Domain.Suppressions.Suppression>>([.. Held.Where(s => s.ContactPoint == contactPoint)]);
+
+    public Task<bool> Add(Domain.Suppressions.Suppression suppression, CancellationToken ct)
+    {
+        if (Held.Any(s => (s.ContactPoint, s.Scope) == (suppression.ContactPoint, suppression.Scope))) return Task.FromResult(false);
+        Held.Add(suppression);
+        return Task.FromResult(true);
+    }
+
+    public Task<int> Lift(string contactPoint, DateTimeOffset at, CancellationToken ct) =>
+        Task.FromResult(Held.RemoveAll(s => s.ContactPoint == contactPoint));
+}
+
 /// <summary>Where each history has been read to, in memory.</summary>
 internal sealed class MemorySources : ISources
 {
@@ -109,6 +128,12 @@ internal static class Book
     internal static readonly SenderBook Senders = new(
         new EmailSender("billing@example.com", "The Family", "billing@example.com", ["billing@example.com"]),
         null,
+        "+19125550100");
+
+    /// <summary>Senders with no blind copy, so an email has its one recipient.</summary>
+    internal static readonly SenderBook Plain = new(
+        new EmailSender("billing@example.com", "The Family", null, []),
+        new EmailSender("news@news.example.com", "The Family", "billing@example.com", []),
         "+19125550100");
 }
 

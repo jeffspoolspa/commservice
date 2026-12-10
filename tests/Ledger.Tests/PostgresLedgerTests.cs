@@ -248,4 +248,22 @@ public class PostgresLedgerTests
         var held = await sources.Get(key, default);
         Assert.Equal((Noon, Noon.AddMinutes(5), "ringcentral 503"), (held.ReadThrough!.Value, held.LastRunAt!.Value, held.LastFailure));
     }
+
+    [Fact]
+    public async Task One_suppression_is_in_force_per_contact_point_and_scope_and_a_lifted_one_can_be_made_again()
+    {
+        if (string.IsNullOrWhiteSpace(Connection) || await Ledger() is null) return;
+        var suppressions = new PostgresSuppressions(new Factory(Connection));
+        var point = $"{Guid.NewGuid():N}@example.com";
+        var all = new Domain.Suppressions.Suppression(point, Domain.Suppressions.Scope.All, "bounce", Noon, null, "why");
+
+        Assert.True(await suppressions.Add(all, default));
+        Assert.False(await suppressions.Add(all with { Cause = "complaint" }, default));
+        Assert.True(await suppressions.Add(all with { Scope = Domain.Suppressions.Scope.Marketing, Cause = "unsubscribe" }, default));
+        Assert.Equal([all, all with { Scope = Domain.Suppressions.Scope.Marketing, Cause = "unsubscribe" }], await suppressions.Active(point, default));
+
+        Assert.Equal(2, await suppressions.Lift(point, Noon.AddDays(1), default));
+        Assert.Empty(await suppressions.Active(point, default));
+        Assert.True(await suppressions.Add(all, default));
+    }
 }

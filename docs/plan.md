@@ -16,7 +16,15 @@
      texts are those of that user's extension only.
    - Known gap: a text left `unconfirmed` that did go is seen again as a text nobody asked for; the two are not
      yet matched.
-3. **Mail in.** The jpsbilling Gmail mailbox, three months back. Query by address. Resend callbacks and suppressions.
+3. **Mail in, callbacks, suppressions.**
+   - 3a, built: suppressions (scope marketing or all; made by a hard bounce, a complaint, the provider's own list
+     and a STOP reply; set and lifted by callers), the check before every send, and Resend's signed callbacks
+     moving an email to delivered or failed. Checked locally with calls signed by a test secret; no real call from
+     Resend yet. To turn on: a webhook in Resend pointing at `/v1/hooks/resend`, its signing secret as
+     `Providers__Resend__WebhookSecret`.
+   - 3b, to do: the jpsbilling Gmail mailbox, three months back; query by address.
+   - To confirm on the real account: whether a bounce report says which recipient bounced. Until then an email
+     with a cc or a blind copy takes only a delivery from a report, and nobody on it is suppressed.
 4. **Calls out and events.** PlaceCall (RingOut). Events out to callers.
 
 ## Decisions (Carter, 2026-12-10)

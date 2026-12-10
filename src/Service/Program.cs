@@ -49,6 +49,10 @@ builder.Services.AddSingleton<ISources, PostgresSources>();
 builder.Services.AddSingleton<Ingestion>();
 builder.Services.Configure<IngestionSettings>(builder.Configuration.GetSection(IngestionSettings.Section));
 builder.Services.AddHostedService<IngestionWorker>();
+builder.Services.AddSingleton<ISuppressions, PostgresSuppressions>();
+builder.Services.AddSingleton<Application.Suppressing.SuppressionBook>();
+builder.Services.AddSingleton<Application.Callbacks.EmailReports>();
+builder.Services.AddSingleton<ResendCallbacks>();
 builder.Services.AddSingleton<Sender>();
 builder.Services.AddSingleton<CommunicationReads>();
 builder.Services.AddSingleton<Callers>();
@@ -76,6 +80,7 @@ app.MapGet("/health", () => Results.Ok(new { ok = true }));
 
 var v1 = app.MapGroup("/v1").AddEndpointFilter<RequireCaller>();
 CommunicationEndpoints.Map(v1);
+CommunicationEndpoints.MapHooks(app);
 
 await app.RunAsync();
 return 0;

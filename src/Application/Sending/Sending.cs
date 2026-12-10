@@ -5,6 +5,7 @@ using Application.Abstractions;
 using Domain.Communications;
 using Domain.Contacts;
 using Domain.Senders;
+using Domain.Suppressions;
 using Microsoft.Extensions.Logging;
 using SharedKernel;
 
@@ -25,7 +26,7 @@ public sealed record SendEmail(
 /// record on a repeat, asked again only when the Domain says that is safe (<see cref="Sends.Of"/>). The answer is
 /// always the communication, whether it went or not; a Result failure means nothing was recorded.
 /// </summary>
-public sealed class Sender(ILedger ledger, IEmailSender emails, ITextCarrier texts, SenderBook senders,
+public sealed class Sender(ILedger ledger, ISuppressions suppressions, IEmailSender emails, ITextCarrier texts, SenderBook senders,
     TimeProvider clock, ILogger<Sender> log)
 {
     public async Task<Result<Communication>> Text(string caller, string key, SendText ask, CancellationToken ct)
@@ -90,6 +91,16 @@ public sealed class Sender(ILedger ledger, IEmailSender emails, ITextCarrier tex
         }
         // Refused before any provider was asked (no sender, a recipient that is not one).
         if (current.Status != Status.Requested) return current;
+
+        // Suppressed for this purpose: refused and recorded, and no provider is asked.
+        if (SuppressionRules.Blocks(await suppressions.Active(current.To, ct), current.Purpose!.Value))
+        {
+            var refused = current.Suppressed();
+            await ledger.Swap(current, refused, CancellationToken.None);
+            log.LogInformation("communication {Communication} {Channel} by {Caller} is refused: suppressed",
+                refused.Id, refused.Channel, refused.Origin?.Caller);
+            return refused;
+        }
 
         ProviderAnswer answer;
         try { answer = await send(current); }

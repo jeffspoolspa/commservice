@@ -1,12 +1,13 @@
 using Application.Abstractions;
 using Domain.Communications;
 using Domain.Sources;
+using Domain.Suppressions;
 using Microsoft.Extensions.Logging;
 
 namespace Application.Ingesting;
 
-/// <summary>What one sync did. <see cref="Failure"/> is set when it stopped early; what it had read is kept, and the
-/// window it stopped in is read again next time.</summary>
+/// <summary>What one sync did. <see cref="Failure"/> is set when it stopped early; the windows before the one it
+/// stopped in are kept, and that one is read again next time.</summary>
 public sealed record SyncReport(string Source, int Seen, int Added, int Changed, DateTimeOffset? ReadThrough, string? Failure);
 
 /// <summary>
@@ -14,7 +15,7 @@ public sealed record SyncReport(string Source, int Seen, int Added, int Changed,
 /// One provider id is one communication, so reading a record twice changes nothing, and a text we sent ourselves is
 /// found again here and only has its delivery brought up to date.
 /// </summary>
-public sealed class Ingestion(ILedger ledger, ISources sources, ITextLog texts, ICallLog calls, TimeProvider clock,
+public sealed class Ingestion(ILedger ledger, ISources sources, ISuppressions suppressions, ITextLog texts, ICallLog calls, TimeProvider clock,
     ILogger<Ingestion> log)
 {
     public Task<SyncReport> Texts(CancellationToken ct) =>
@@ -37,7 +38,11 @@ public sealed class Ingestion(ILedger ledger, ISources sources, ITextLog texts, 
             var window = source.Next(now);
             try
             {
-                await foreach (var one in read(window, ct))
+                // Oldest first, whatever order the provider answers in: a STOP and the START after it must be
+                // taken in the order they were sent.
+                var read_ = new List<TSeen>();
+                await foreach (var one in read(window, ct)) read_.Add(one);
+                foreach (var one in read_.OrderBy(at))
                 {
                     seen++;
                     var held = await ledger.FindByProvider(Outbound.RingCentral, providerId(one), ct);
@@ -45,7 +50,13 @@ public sealed class Ingestion(ILedger ledger, ISources sources, ITextLog texts, 
                     {
                         // The id is of the moment it happened, so ids sort as the history does.
                         // Null: too new to tell whose it is; the next read takes it.
-                        if (fresh(Guid.CreateVersion7(at(one)), one) is { } communication && await ledger.Add(communication, ct)) added++;
+                        if (fresh(Guid.CreateVersion7(at(one)), one) is { } communication && await ledger.Add(communication, ct))
+                        {
+                            added++;
+                            // Only on first sight, so reading a STOP again never undoes a later lift.
+                            if (SuppressionRules.OfReply(communication) is { } stop) await suppressions.Add(stop, ct);
+                            else if (SuppressionRules.Lifts(communication)) await suppressions.Lift(communication.From, communication.OccurredAt, ct);
+                        }
                     }
                     else if (changed(held, one) is { } now_ && await ledger.Swap(held, now_, ct)) moved++;
                 }

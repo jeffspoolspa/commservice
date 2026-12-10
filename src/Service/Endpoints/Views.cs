@@ -27,6 +27,12 @@ public record CommunicationView(
     }
 }
 
+/// <summary>A suppression in force. <see cref="Communication"/> is the id of the communication that made it.</summary>
+public sealed record SuppressionView(string ContactPoint, Domain.Suppressions.Scope Scope, string Cause, DateTimeOffset At, Guid? Communication, string? Note)
+{
+    public static SuppressionView Of(Domain.Suppressions.Suppression s) => new(s.ContactPoint, s.Scope, s.Cause, s.At, s.Communication, s.Note);
+}
+
 /// <summary>How far one provider history has been read, and how its last read went.</summary>
 public sealed record SourceView(string Key, DateTimeOffset? ReadThrough, DateTimeOffset? LastRunAt, string? LastFailure);
 

@@ -12,13 +12,14 @@ public class SenderTests
     private readonly MemoryLedger _ledger = new();
     private readonly Provider _provider = new();
     private readonly Clock _clock = new(Noon);
+    private readonly MemorySuppressions _suppressions = new();
     private readonly Sender _sender;
 
     private static readonly SendText Reminder = new("912-555-0142", "See you Tuesday.", Purpose.Transactional,
         Reason: "visit_reminder", References: [new("visit", "E-1")]);
     private static readonly SendEmail Invoice = new("Pat@Example.com", "Your invoice", "<p>Hi</p>", Purpose.Transactional);
 
-    public SenderTests() => _sender = new Sender(_ledger, _provider, _provider, Book.Senders, _clock, NullLogger<Sender>.Instance);
+    public SenderTests() => _sender = new Sender(_ledger, _suppressions, _provider, _provider, Book.Senders, _clock, NullLogger<Sender>.Instance);
 
     [Fact]
     public async Task A_text_is_recorded_sent_and_answered_as_the_communication()
@@ -219,5 +220,34 @@ public class SenderTests
             (_ledger.Asked!.ContactPoint, _ledger.Asked.Reference!.Kind, _ledger.Asked.Reference.Id, _ledger.Asked.Limit));
 
         Assert.Equal("not_found", (await reads.One(Guid.NewGuid(), default)).Error.Code);
+    }
+
+    [Fact]
+    public async Task A_send_to_a_suppressed_recipient_is_refused_recorded_and_no_provider_is_asked()
+    {
+        _suppressions.Held.Add(new("+19125550142", Domain.Suppressions.Scope.All, Domain.Suppressions.Causes.StopReply, Noon));
+
+        var refused = (await _sender.Text("billing-app", "k1", Reminder, default)).Value;
+        var again = (await _sender.Text("billing-app", "k1", Reminder, default)).Value;
+
+        Assert.Equal((Status.Failed, Failure.Suppressed), (refused.Status, refused.Failure!.Code));
+        Assert.Equal(refused, again);
+        Assert.Empty(_provider.Asked);
+        Assert.Equal(refused, Assert.Single(_ledger.Held));
+    }
+
+    [Fact]
+    public async Task A_marketing_unsubscribe_stops_marketing_and_never_a_transactional_send()
+    {
+        _suppressions.Held.Add(new("pat@example.com", Domain.Suppressions.Scope.Marketing, Domain.Suppressions.Causes.Unsubscribe, Noon));
+
+        // Senders that include a marketing one.
+        var sender = new Sender(_ledger, _suppressions, _provider, _provider, Book.Plain, _clock, NullLogger<Sender>.Instance);
+        var invoice = (await sender.Email("billing-app", "k1", Invoice, default)).Value;
+        var news = (await sender.Email("billing-app", "k2", Invoice with { Purpose = Purpose.Marketing }, default)).Value;
+
+        Assert.Equal(Status.Sent, invoice.Status);
+        Assert.Equal((Status.Failed, Failure.Suppressed), (news.Status, news.Failure!.Code));
+        Assert.Single(_provider.Asked);
     }
 }

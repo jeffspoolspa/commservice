@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Ledger.Migrations
 {
     [DbContext(typeof(LedgerDb))]
-    [Migration("20261210213711_Initial")]
+    [Migration("20261210220623_Initial")]
     partial class Initial
     {
         /// <inheritdoc />
@@ -263,6 +263,55 @@ namespace Ledger.Migrations
                     b.HasKey("Key");
 
                     b.ToTable("sources", "comms");
+                });
+
+            modelBuilder.Entity("Ledger.SuppressionRow", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Cause")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("cause");
+
+                    b.Property<Guid?>("CommunicationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("communication_id");
+
+                    b.Property<string>("ContactPoint")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("contact_point");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset?>("LiftedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("lifted_at");
+
+                    b.Property<string>("Note")
+                        .HasColumnType("text")
+                        .HasColumnName("note");
+
+                    b.Property<string>("Scope")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("scope");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ContactPoint", "Scope")
+                        .IsUnique()
+                        .HasFilter("lifted_at is null");
+
+                    b.ToTable("suppressions", "comms");
                 });
 
             modelBuilder.Entity("Ledger.ReferenceRow", b =>
