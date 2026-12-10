@@ -1,5 +1,6 @@
 using Application.Reads;
 using Application.Sending;
+using Application.Suppressing;
 using Domain.Communications;
 using Service.Api;
 
@@ -27,6 +28,24 @@ public static class CommunicationEndpoints
             return Results.Json(views);
         });
 
+        v1.MapGet("/suppressions", async (string? phone, string? email, SuppressionBook book, CancellationToken ct) =>
+        {
+            var held = await book.For(phone, email, ct);
+            return held.IsFailure ? Answers.Refused(held.Error) : Results.Json(held.Value.Select(SuppressionView.Of));
+        });
+
+        v1.MapPost("/suppressions", async (Suppress ask, SuppressionBook book, CancellationToken ct) =>
+        {
+            var made = await book.Add(ask, ct);
+            return made.IsFailure ? Answers.Refused(made.Error) : Results.Json(SuppressionView.Of(made.Value));
+        });
+
+        v1.MapDelete("/suppressions", async (string? phone, string? email, SuppressionBook book, CancellationToken ct) =>
+        {
+            var lifted = await book.Lift(phone, email, ct);
+            return lifted.IsFailure ? Answers.Refused(lifted.Error) : Results.Json(new { lifted = lifted.Value });
+        });
+
         v1.MapGet("/communications/{id:guid}", async (Guid id, CommunicationReads reads, CancellationToken ct) =>
         {
             var found = await reads.One(id, ct);
@@ -45,6 +64,26 @@ public static class CommunicationEndpoints
                 : Results.Json(new PageView([.. page.Value.Communications.Select(CommunicationView.Of)], page.Value.Next));
         });
     }
+
+    /// <summary>Resend's webhook. No caller key: the call is Resend's when its signature says so. Any 2xx tells
+    /// Resend it arrived; anything else and it calls again later.</summary>
+    public static void MapHooks(WebApplication app) =>
+        app.MapPost("/v1/hooks/resend", async (HttpRequest request, Providers.ResendCallbacks callbacks,
+            Application.Callbacks.EmailReports reports, CancellationToken ct) =>
+        {
+            using var reader = new StreamReader(request.Body);
+            var body = await reader.ReadToEndAsync(ct);
+            var call = callbacks.Read(body, request.Headers["svix-id"], request.Headers["svix-timestamp"], request.Headers["svix-signature"]);
+            switch (call.Kind)
+            {
+                case Providers.CallbackKind.NotConfigured: return Results.Problem("callbacks are not configured", statusCode: 503);
+                case Providers.CallbackKind.NotAuthentic: return Results.Problem("not signed by the provider", statusCode: 401);
+                case Providers.CallbackKind.Ignored: return Results.Json(new { taken = "ignored" });
+                default:
+                    var outcome = await reports.Take(call.Seen!, ct);
+                    return Results.Json(new { taken = outcome.ToString().ToLowerInvariant() });
+            }
+        });
 
     /// <summary>An absent word is no filter; a word that is not one of the enum's names is refused (a number is not a name).</summary>
     private static bool Word<TEnum>(string? word, out TEnum? value) where TEnum : struct, Enum

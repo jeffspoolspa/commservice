@@ -37,7 +37,7 @@ The answer is always the communication (the shape under Reading, without its bod
 | Status | The communication is | What the caller does |
 |---|---|---|
 | 200 | `sent` | Nothing. |
-| 422 | `failed`: refused by us (`invalid_phone_number`, `invalid_email_address`, `sender_not_configured`) or by the provider (`provider_refused`) | Fix the cause and send under a new key. The same key answers the same failure. |
+| 422 | `failed`: refused by us (`invalid_phone_number`, `invalid_email_address`, `sender_not_configured`, `suppressed`) or by the provider (`provider_refused`) | Fix the cause and send under a new key. The same key answers the same failure. |
 | 503 | `failed` with `provider_not_taken`: the provider did not take the request (a key, a permission, throttling); nothing was sent | Repeat with the same key; it is sent then. |
 | 503 | `unconfirmed`: the provider gave no answer we can trust; it may have gone | An email: repeat with the same key (the provider deduplicates on it for a day). A text: the repeat answers the same and sends nothing, because the carrier does not deduplicate; send under a new key only if a second text is acceptable. |
 
@@ -111,6 +111,46 @@ How far each provider history has been read, so a caller knows what a search can
 Texts and calls are read every few minutes, so a search is behind the carrier by that much. `readThrough` null
 means that history has never been read; `lastFailure` is why the last read stopped, and clears on the next good one.
 
+## Suppressions
+
+A suppressed contact point is not sent to: the send is recorded as `failed` with `suppressed` (422) and no provider
+is asked. Scope `all` stops every send; scope `marketing` stops only sends with purpose `marketing`.
+
+The service makes suppressions itself, always of scope `all`:
+
+| `cause` | Made when |
+|---|---|
+| `bounce` | The email provider reports a hard bounce. |
+| `complaint` | The recipient marked an email as spam. |
+| `provider_list` | The email provider refused the address from its own list. |
+| `stop_reply` | A text came in that is only STOP (or STOPALL, UNSUBSCRIBE, CANCEL, END, QUIT). START, UNSTOP or YES lifts it. |
+
+The three from email are made only for an email with one recipient. The provider's report does not say which
+recipient it is about, so for an email with a cc or a blind copy nobody is suppressed and only a delivery is taken.
+
+### `GET /v1/suppressions?phone=…` or `?email=…`
+
+The suppressions in force for one contact point:
+`[{ "contactPoint": "pat@example.com", "scope": "all", "cause": "bounce", "at": "…", "communication": "…", "note": null }]`.
+`communication` is the id of the communication that made it.
+
+### `POST /v1/suppressions`
+
+`{ "email": "pat@example.com", "scope": "marketing", "cause": "unsubscribe", "note": "footer link" }`, or `phone`
+in place of `email`. `scope` is required. `cause` is `unsubscribe` or `manual` (the default). The answer is the
+suppression; when one of that scope is already in force, the one that stands.
+
+### `DELETE /v1/suppressions?phone=…` or `?email=…`
+
+Lifts every suppression in force for the contact point: `{ "lifted": 1 }`. The email provider keeps its own list;
+lifting here does not take an address off it.
+
+## Provider callbacks
+
+`POST /v1/hooks/resend` is for the email provider, not for callers: no caller key, and a call is taken only when
+its signature is the provider's (401 otherwise; 503 while no signing secret is configured). It moves an email to
+`delivered`, or to `failed` with `not_delivered`, and makes the suppressions above.
+
 ## Not yet
 
-Placing calls, mail in, email delivery updates, suppressions and events out: slices 3 and 4 (`docs/plan.md`).
+Placing calls, mail in and events out: slices 3b and 4 (`docs/plan.md`).

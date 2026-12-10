@@ -18,6 +18,8 @@ public sealed class ResendOptions
 {
     public string? ApiKey { get; set; }
     public string BaseUrl { get; set; } = "https://api.resend.com";
+    /// <summary>The signing secret of the webhook Resend calls us on (whsec_…). Without it every callback is refused.</summary>
+    public string? WebhookSecret { get; set; }
 }
 
 public sealed class RingCentralOptions

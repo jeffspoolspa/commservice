@@ -16,6 +16,13 @@ public sealed record CallSeen(
     string ProviderId, Direction Direction, string? From, string? To, DateTimeOffset StartedAt, int DurationSeconds,
     string? Result, string? RecordingId = null);
 
+/// <summary>What the email provider reports of an email after taking it.</summary>
+public enum EmailEvent { Sent, Delivered, Delayed, Bounced, Complained, Failed, Suppressed }
+
+/// <summary>One report about an email we sent. <see cref="Permanent"/> is a bounce the address will repeat (a hard
+/// bounce). <see cref="Detail"/> is the provider's own words.</summary>
+public sealed record EmailSeen(string ProviderId, EmailEvent Event, DateTimeOffset At, bool Permanent = false, string? Detail = null);
+
 /// <summary>What was seen at a provider becomes a communication, or changes the one we already hold. Nobody asked us
 /// for these, so they carry no origin and no purpose; a text we sent ourselves keeps both and only moves forward.</summary>
 public static class Observed
@@ -52,6 +59,38 @@ public static class Observed
             _ => held with { Status = now },
         };
     }
+
+    /// <summary>
+    /// The held email as the provider now reports it, or null when that changes nothing. Taken, then delivered or
+    /// not; a bounce can follow a delivery (the server took it, then gave it back), nothing follows a bounce. A
+    /// complaint is about the recipient, not the delivery: the email stays delivered.
+    /// A report names the email, not which of its recipients it is about. When the email went to more than the one
+    /// (a cc, a blind copy), only a delivery is taken from it: it reached at least one of them.
+    /// </summary>
+    public static Communication? Email(Communication held, EmailSeen seen)
+    {
+        if (seen.Event != EmailEvent.Delivered && !SoleRecipient(held)) return null;
+        var now = seen.Event switch
+        {
+            EmailEvent.Delivered => Status.Delivered,
+            EmailEvent.Bounced when seen.Permanent => Status.Failed,
+            EmailEvent.Failed or EmailEvent.Suppressed => Status.Failed,
+            EmailEvent.Sent => Status.Sent,
+            _ => held.Status,
+        };
+        var rank = now == Status.Failed ? 3 : Rank(now);
+        if (rank <= (held.Status == Status.Failed ? 3 : Rank(held.Status))) return null;
+        return now switch
+        {
+            Status.Delivered => held with { Status = now, DeliveredAt = seen.At, SentAt = held.SentAt ?? seen.At, Failure = null },
+            Status.Failed => held with { Status = now, Failure = new Failure(Failure.NotDelivered, seen.Detail) },
+            _ => held with { Status = now, SentAt = held.SentAt ?? seen.At, Failure = null },
+        };
+    }
+
+    /// <summary>True when the email went to its recipient and nobody else.</summary>
+    public static bool SoleRecipient(Communication email) =>
+        email.Content is EmailContent { Cc.Count: 0, Bcc.Count: 0 };
 
     public static Communication Call(Guid id, CallSeen seen) => new()
     {

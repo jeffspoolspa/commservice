@@ -1,5 +1,6 @@
 using Domain.Communications;
 using Domain.Sources;
+using Domain.Suppressions;
 
 namespace Application.Abstractions;
 
@@ -35,6 +36,19 @@ public interface ISources
     Task<Source> Get(string key, CancellationToken ct);
 
     Task Save(Source source, CancellationToken ct);
+}
+
+/// <summary>Who we must not send to, kept by the Ledger.</summary>
+public interface ISuppressions
+{
+    /// <summary>The suppressions in force for a contact point.</summary>
+    Task<IReadOnlyList<Suppression>> Active(string contactPoint, CancellationToken ct);
+
+    /// <summary>False, and nothing recorded, when one of that scope is already in force for the contact point.</summary>
+    Task<bool> Add(Suppression suppression, CancellationToken ct);
+
+    /// <summary>Ends every suppression in force for the contact point; how many there were.</summary>
+    Task<int> Lift(string contactPoint, DateTimeOffset at, CancellationToken ct);
 }
 
 /// <summary>What to look for. A contact point is a normalized phone number or email address.</summary>

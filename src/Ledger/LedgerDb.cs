@@ -14,6 +14,7 @@ public sealed class LedgerDb(DbContextOptions<LedgerDb> options) : DbContext(opt
     public DbSet<CommunicationRow> Communications => Set<CommunicationRow>();
     public DbSet<ReferenceRow> References => Set<ReferenceRow>();
     public DbSet<SourceRow> Sources => Set<SourceRow>();
+    public DbSet<SuppressionRow> Suppressions => Set<SuppressionRow>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -86,6 +87,22 @@ public sealed class LedgerDb(DbContextOptions<LedgerDb> options) : DbContext(opt
             e.Property(x => x.ReadThrough).HasColumnName("read_through");
             e.Property(x => x.LastRunAt).HasColumnName("last_run_at");
             e.Property(x => x.LastFailure).HasColumnName("last_failure");
+        });
+
+        model.Entity<SuppressionRow>(e =>
+        {
+            e.ToTable("suppressions");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id");
+            e.Property(x => x.ContactPoint).HasColumnName("contact_point");
+            e.Property(x => x.Scope).HasColumnName("scope").HasConversion<string>();
+            e.Property(x => x.Cause).HasColumnName("cause");
+            e.Property(x => x.CommunicationId).HasColumnName("communication_id");
+            e.Property(x => x.Note).HasColumnName("note");
+            e.Property(x => x.CreatedAt).HasColumnName("created_at");
+            e.Property(x => x.LiftedAt).HasColumnName("lifted_at");
+            // One in force per contact point and scope; lifted ones stay as history.
+            e.HasIndex(x => new { x.ContactPoint, x.Scope }).IsUnique().HasFilter("lifted_at is null");
         });
 
         model.Entity<ReferenceRow>(e =>
@@ -167,4 +184,16 @@ internal sealed class LedgerDbFactory : IDesignTimeDbContextFactory<LedgerDb>
         new(new DbContextOptionsBuilder<LedgerDb>()
             .UseNpgsql("Host=localhost", npgsql => npgsql.MigrationsHistoryTable(LedgerDb.MigrationsTable, LedgerDb.Schema))
             .Options);
+}
+
+public sealed class SuppressionRow
+{
+    public long Id { get; set; }
+    public required string ContactPoint { get; set; }
+    public Domain.Suppressions.Scope Scope { get; set; }
+    public required string Cause { get; set; }
+    public Guid? CommunicationId { get; set; }
+    public string? Note { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? LiftedAt { get; set; }
 }

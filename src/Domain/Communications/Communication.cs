@@ -8,7 +8,7 @@ public enum Channel { Email, Text, Call }
 
 public enum Direction { Inbound, Outbound }
 
-/// <summary>Why we are sending. It picks the sender, and (slice 3) which suppressions apply: a marketing unsubscribe
+/// <summary>Why we are sending. It picks the sender, and which suppressions apply: a marketing unsubscribe
 /// never blocks a transactional send.</summary>
 public enum Purpose { Transactional, Marketing }
 
@@ -63,6 +63,8 @@ public sealed record Failure(string Code, string? Detail = null)
     public const string InvalidPhone = "invalid_phone_number";
     public const string InvalidEmail = "invalid_email_address";
     public const string SenderNotConfigured = "sender_not_configured";
+    /// <summary>The recipient is suppressed for this purpose; no provider was asked.</summary>
+    public const string Suppressed = "suppressed";
     /// <summary>The provider said no to this message.</summary>
     public const string ProviderRefused = "provider_refused";
     /// <summary>The carrier took it and later reported it could not deliver it.</summary>
@@ -112,6 +114,13 @@ public sealed record Communication
             ProviderOutcome.NotTaken => this with { Status = Status.Failed, Failure = new(Failure.ProviderNotTaken, answer.Detail) },
             _ => this with { Status = Status.Unconfirmed, Failure = new(Failure.ProviderUnanswered, answer.Detail) },
         };
+    }
+
+    /// <summary>Its recipient is suppressed for its purpose: refused before any provider is asked.</summary>
+    public Communication Suppressed()
+    {
+        Require(Status.Requested);
+        return this with { Status = Status.Failed, Failure = new(Failure.Suppressed) };
     }
 
     /// <summary>Asked of the provider again, under the same key (<see cref="Sends.Of"/> says when that is safe).</summary>

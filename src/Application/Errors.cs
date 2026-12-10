@@ -18,5 +18,7 @@ public static class Errors
     /// <summary>Never guessed: the purpose picks the sender, and decides which unsubscribes apply.</summary>
     public static readonly Error PurposeRequired = Invalid("purpose is required: transactional or marketing");
 
+    public static readonly Error ContactPointRequired = Invalid("name one contact point: phone or email");
+
     public static Error Invalid(string what) => Error.Problem("invalid_request", what);
 }
