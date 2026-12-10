@@ -13,6 +13,7 @@ public sealed class LedgerDb(DbContextOptions<LedgerDb> options) : DbContext(opt
     public DbSet<CallerRow> Callers => Set<CallerRow>();
     public DbSet<CommunicationRow> Communications => Set<CommunicationRow>();
     public DbSet<ReferenceRow> References => Set<ReferenceRow>();
+    public DbSet<SourceRow> Sources => Set<SourceRow>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -60,18 +61,31 @@ public sealed class LedgerDb(DbContextOptions<LedgerDb> options) : DbContext(opt
             e.Property(c => c.BodyHash).HasColumnName("body_hash");
             e.Property(c => c.Actor).HasColumnName("actor");
             e.Property(c => c.Reason).HasColumnName("reason");
-            e.Property(c => c.RequestedAt).HasColumnName("requested_at");
+            e.Property(c => c.DurationSeconds).HasColumnName("duration_seconds");
+            e.Property(c => c.CallResult).HasColumnName("call_result");
+            e.Property(c => c.RecordingId).HasColumnName("recording_id");
+            e.Property(c => c.OccurredAt).HasColumnName("occurred_at");
             e.Property(c => c.AttemptedAt).HasColumnName("attempted_at");
             e.Property(c => c.SentAt).HasColumnName("sent_at");
             e.Property(c => c.DeliveredAt).HasColumnName("delivered_at");
             e.HasIndex(c => c.Seq).IsUnique();
-            // One key, one communication. Communications nobody asked us for (inbound, slice 2) carry no key.
+            // One key, one communication. Communications nobody asked us for (seen at a provider) carry no key.
             e.HasIndex(c => new { c.Caller, c.IdempotencyKey }).IsUnique();
             // The same fact from a provider is one communication, however many times it is seen.
             e.HasIndex(c => new { c.Provider, c.ProviderId }).IsUnique().HasFilter("provider_id is not null");
-            e.HasIndex(c => new { c.ToAddress, c.RequestedAt });
-            e.HasIndex(c => new { c.FromAddress, c.RequestedAt });
+            e.HasIndex(c => new { c.ToAddress, c.OccurredAt });
+            e.HasIndex(c => new { c.FromAddress, c.OccurredAt });
             e.HasMany(c => c.References).WithOne().HasForeignKey(r => r.CommunicationId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        model.Entity<SourceRow>(e =>
+        {
+            e.ToTable("sources");
+            e.HasKey(x => x.Key);
+            e.Property(x => x.Key).HasColumnName("key");
+            e.Property(x => x.ReadThrough).HasColumnName("read_through");
+            e.Property(x => x.LastRunAt).HasColumnName("last_run_at");
+            e.Property(x => x.LastFailure).HasColumnName("last_failure");
         });
 
         model.Entity<ReferenceRow>(e =>
@@ -101,7 +115,7 @@ public sealed class CommunicationRow
     public long Seq { get; set; }
     public Channel Channel { get; set; }
     public Direction Direction { get; set; }
-    public Purpose Purpose { get; set; }
+    public Purpose? Purpose { get; set; }
     public Status Status { get; set; }
     public required string FromAddress { get; set; }
     public required string ToAddress { get; set; }
@@ -119,13 +133,24 @@ public sealed class CommunicationRow
     public string? Caller { get; set; }
     public string? IdempotencyKey { get; set; }
     public string? BodyHash { get; set; }
-    public required string Actor { get; set; }
+    public string? Actor { get; set; }
     public string? Reason { get; set; }
-    public DateTimeOffset RequestedAt { get; set; }
+    public int? DurationSeconds { get; set; }
+    public string? CallResult { get; set; }
+    public string? RecordingId { get; set; }
+    public DateTimeOffset OccurredAt { get; set; }
     public DateTimeOffset AttemptedAt { get; set; }
     public DateTimeOffset? SentAt { get; set; }
     public DateTimeOffset? DeliveredAt { get; set; }
     public List<ReferenceRow> References { get; set; } = [];
+}
+
+public sealed class SourceRow
+{
+    public required string Key { get; set; }
+    public DateTimeOffset? ReadThrough { get; set; }
+    public DateTimeOffset? LastRunAt { get; set; }
+    public string? LastFailure { get; set; }
 }
 
 public sealed class ReferenceRow

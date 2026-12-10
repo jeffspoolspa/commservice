@@ -1,0 +1,104 @@
+using Domain.Contacts;
+
+namespace Domain.Communications;
+
+/// <summary>Where the carrier says a text stands. Received is an inbound text; the rest are ours.</summary>
+public enum TextDelivery { Queued, Sent, Delivered, Failed, Received }
+
+/// <summary>A text as the carrier's own record shows it, in our words. <see cref="ChangedAt"/> is when the carrier
+/// last touched it: the nearest thing to a delivery time it gives.</summary>
+public sealed record TextSeen(
+    string ProviderId, Direction Direction, string? From, string? To, string Body, DateTimeOffset At,
+    TextDelivery Delivery, DateTimeOffset? ChangedAt = null);
+
+/// <summary>A finished call as the carrier's log shows it. <see cref="Result"/> is the carrier's own word.</summary>
+public sealed record CallSeen(
+    string ProviderId, Direction Direction, string? From, string? To, DateTimeOffset StartedAt, int DurationSeconds,
+    string? Result, string? RecordingId = null);
+
+/// <summary>What was seen at a provider becomes a communication, or changes the one we already hold. Nobody asked us
+/// for these, so they carry no origin and no purpose; a text we sent ourselves keeps both and only moves forward.</summary>
+public static class Observed
+{
+    /// <summary>How long a text of ours is left alone after it goes. Our own record of it gets its provider id a
+    /// moment after the carrier has it; a read in that moment would take it for a text nobody asked us to send and
+    /// hold it twice. Reads overlap, so the next one finds it.</summary>
+    public static readonly TimeSpan Settling = TimeSpan.FromMinutes(2);
+
+    public static bool StillSettling(TextSeen seen, DateTimeOffset now) =>
+        seen.Direction == Direction.Outbound && now - seen.At < Settling;
+
+    public static Communication Text(Guid id, TextSeen seen) => new()
+    {
+        Id = id, Channel = Channel.Text, Direction = seen.Direction, Purpose = null,
+        From = Party(seen.From), To = Party(seen.To), Content = new TextContent(seen.Body),
+        Status = Of(seen.Delivery), Provider = Outbound.RingCentral, ProviderId = seen.ProviderId,
+        Failure = seen.Delivery == TextDelivery.Failed ? new Failure(Failure.NotDelivered) : null,
+        OccurredAt = seen.At, AttemptedAt = seen.At,
+        SentAt = seen.Direction == Direction.Outbound && seen.Delivery != TextDelivery.Failed ? seen.At : null,
+        DeliveredAt = seen.Delivery == TextDelivery.Delivered ? seen.ChangedAt ?? seen.At : null,
+    };
+
+    /// <summary>The held text as the carrier now reports it, or null when that changes nothing. A text only moves
+    /// forward: taken, then delivered or not. What we recorded when we sent it (who asked, why, the body) stays.</summary>
+    public static Communication? Text(Communication held, TextSeen seen)
+    {
+        var now = Of(seen.Delivery);
+        if (Rank(now) <= Rank(held.Status)) return null;
+        return now switch
+        {
+            Status.Delivered => held with { Status = now, DeliveredAt = seen.ChangedAt ?? seen.At, Failure = null },
+            Status.Failed => held with { Status = now, Failure = new Failure(Failure.NotDelivered) },
+            _ => held with { Status = now },
+        };
+    }
+
+    public static Communication Call(Guid id, CallSeen seen) => new()
+    {
+        Id = id, Channel = Channel.Call, Direction = seen.Direction, Purpose = null,
+        From = Party(seen.From), To = Party(seen.To),
+        Content = new CallContent(Math.Max(0, seen.DurationSeconds), Word(seen.Result), Word(seen.RecordingId)),
+        Status = OfCall(seen.Result), Provider = Outbound.RingCentral, ProviderId = seen.ProviderId,
+        OccurredAt = seen.StartedAt, AttemptedAt = seen.StartedAt,
+    };
+
+    /// <summary>The held call as the log now shows it (a recording can arrive after the call), or null when nothing
+    /// changed.</summary>
+    public static Communication? Call(Communication held, CallSeen seen)
+    {
+        var fresh = Call(held.Id, seen);
+        return held.Status == fresh.Status && Equals(held.Content, fresh.Content) ? null
+            : held with { Status = fresh.Status, Content = fresh.Content };
+    }
+
+    /// <summary>How a call went, from the carrier's word for how it ended. A word we do not know is a call nobody
+    /// answered: Missed, with the word kept beside it.</summary>
+    public static Status OfCall(string? result) => (result ?? "").Trim().ToLowerInvariant() switch
+    {
+        "accepted" or "call connected" or "answered" => Status.Answered,
+        "voicemail" => Status.Voicemail,
+        _ => Status.Missed,
+    };
+
+    private static Status Of(TextDelivery delivery) => delivery switch
+    {
+        TextDelivery.Received => Status.Received,
+        TextDelivery.Delivered => Status.Delivered,
+        TextDelivery.Failed => Status.Failed,
+        _ => Status.Sent,
+    };
+
+    /// <summary>Requested, Unconfirmed: we do not know it went. Sent: the carrier has it. Then it ends one way.</summary>
+    private static int Rank(Status status) => status switch
+    {
+        Status.Requested or Status.Unconfirmed => 0,
+        Status.Sent => 1,
+        _ => 2,
+    };
+
+    /// <summary>A phone number normalized; anything else (an extension, a withheld number) as the carrier gave it.</summary>
+    private static string Party(string? raw) =>
+        PhoneNumber.Parse(raw) is { IsSuccess: true } number ? number.Value.Value : (raw ?? "").Trim();
+
+    private static string? Word(string? word) => string.IsNullOrWhiteSpace(word) ? null : word.Trim();
+}

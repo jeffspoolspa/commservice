@@ -57,7 +57,7 @@ public class PostgresLedgerTests
         Assert.Equal(["billing@example.com"], content.Bcc);
         Assert.Equal(["account:A-1", "invoice:INV-1"], read.References.Select(r => r.ToString()));
         Assert.Equal(email.Origin, read.Origin);
-        Assert.Equal((email.RequestedAt, email.AttemptedAt), (read.RequestedAt, read.AttemptedAt));
+        Assert.Equal((email.OccurredAt, email.AttemptedAt), (read.OccurredAt, read.AttemptedAt));
         Assert.Null(await ledger.Find(Guid.NewGuid(), default));
     }
 
@@ -179,5 +179,73 @@ public class PostgresLedgerTests
         Assert.Single((await ledger.Search(byNumber with { Until = Noon.AddMinutes(1), Limit = 50 }, default)).Communications);
         // A cursor we did not make starts from the top.
         Assert.Equal(2, (await ledger.Search(byNumber with { Cursor = "nonsense" }, default)).Communications.Count);
+    }
+
+    [Fact]
+    public async Task What_was_seen_at_a_provider_is_held_once_and_found_by_its_provider_id()
+    {
+        if (await Ledger() is not { } ledger) return;
+        var providerId = $"seen-{Guid.NewGuid():N}";
+        var seen = new TextSeen(providerId, Direction.Inbound, "+19125550142", "+19125550100", "Thanks!", Noon, TextDelivery.Received);
+
+        Assert.True(await ledger.Add(Observed.Text(Guid.CreateVersion7(Noon), seen), default));
+        Assert.False(await ledger.Add(Observed.Text(Guid.CreateVersion7(Noon), seen), default));
+
+        var held = (await ledger.FindByProvider(Outbound.RingCentral, providerId, default))!;
+        Assert.Equal((Channel.Text, Direction.Inbound, Status.Received, "+19125550142", Noon), (held.Channel, held.Direction, held.Status, held.From, held.OccurredAt));
+        Assert.Null(held.Origin);
+        Assert.Null(held.Purpose);
+        Assert.Equal("Thanks!", ((TextContent)held.Content).Body);
+        Assert.Null(await ledger.FindByProvider(Outbound.RingCentral, $"{providerId}-x", default));
+    }
+
+    [Fact]
+    public async Task A_call_is_kept_with_how_it_went_and_takes_a_recording_later()
+    {
+        if (await Ledger() is not { } ledger) return;
+        var providerId = $"call-{Guid.NewGuid():N}";
+        var seen = new CallSeen(providerId, Direction.Inbound, "+19125550142", "ext:101", Noon, 125, "Accepted");
+        var call = Observed.Call(Guid.CreateVersion7(Noon), seen);
+        Assert.True(await ledger.Add(call, default));
+
+        var held = (await ledger.FindByProvider(Outbound.RingCentral, providerId, default))!;
+        Assert.Equal((Channel.Call, Status.Answered, new CallContent(125, "Accepted", null), "ext:101"),
+            (held.Channel, held.Status, (CallContent)held.Content, held.To));
+
+        Assert.True(await ledger.Swap(held, Observed.Call(held, seen with { RecordingId = "rec-9" })!, default));
+        Assert.Equal("rec-9", ((CallContent)(await ledger.Find(call.Id, default))!.Content).RecordingId);
+    }
+
+    [Fact]
+    public async Task A_search_by_number_finds_texts_and_calls_in_either_direction_newest_first()
+    {
+        if (await Ledger() is not { } ledger) return;
+        // A number of this run's own, so earlier runs are not in the answer.
+        var number = $"+1912{Random.Shared.Next(2000000, 9999999)}";
+        var tag = Guid.NewGuid().ToString("N");
+        await ledger.Add(Observed.Text(Guid.CreateVersion7(Noon), new TextSeen($"a-{tag}", Direction.Inbound, number, "+19125550100", "in", Noon, TextDelivery.Received)), default);
+        await ledger.Add(Observed.Text(Guid.CreateVersion7(Noon), new TextSeen($"b-{tag}", Direction.Outbound, "+19125550100", number, "out", Noon.AddMinutes(1), TextDelivery.Delivered)), default);
+        await ledger.Add(Observed.Call(Guid.CreateVersion7(Noon), new CallSeen($"c-{tag}", Direction.Inbound, number, "+19125550100", Noon.AddMinutes(2), 10, "Missed")), default);
+
+        var all = await ledger.Search(new CommunicationQuery(number, null, null, null, null, null, null, 10), default);
+        var calls = await ledger.Search(new CommunicationQuery(number, null, Channel.Call, null, null, null, null, 10), default);
+
+        Assert.Equal([Status.Missed, Status.Delivered, Status.Received], all.Communications.Select(c => c.Status));
+        Assert.Equal(Channel.Call, Assert.Single(calls.Communications).Channel);
+    }
+
+    [Fact]
+    public async Task How_far_a_history_was_read_is_kept()
+    {
+        if (string.IsNullOrWhiteSpace(Connection) || await Ledger() is null) return;
+        var sources = new PostgresSources(new Factory(Connection));
+        var key = $"test:{Guid.NewGuid():N}";
+
+        Assert.Null((await sources.Get(key, default)).ReadThrough);
+        await sources.Save(Domain.Sources.Source.New(key).Read(new Domain.Sources.Window(Noon.AddDays(-7), Noon), Noon), default);
+        await sources.Save((await sources.Get(key, default)).Failed("ringcentral 503", Noon.AddMinutes(5)), default);
+
+        var held = await sources.Get(key, default);
+        Assert.Equal((Noon, Noon.AddMinutes(5), "ringcentral 503"), (held.ReadThrough!.Value, held.LastRunAt!.Value, held.LastFailure));
     }
 }

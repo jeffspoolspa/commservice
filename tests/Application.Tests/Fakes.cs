@@ -19,7 +19,7 @@ internal sealed class MemoryLedger : ILedger
 
     public Task<Communication?> Begin(Communication communication, CancellationToken ct)
     {
-        var held = Held.SingleOrDefault(c => (c.Origin.Caller, c.Origin.Key) == (communication.Origin.Caller, communication.Origin.Key));
+        var held = Held.SingleOrDefault(c => c.Origin is { } o && (o.Caller, o.Key) == (communication.Origin!.Caller, communication.Origin.Key));
         if (held is null) Held.Add(communication);
         return Task.FromResult(held);
     }
@@ -31,6 +31,16 @@ internal sealed class MemoryLedger : ILedger
         Held[at] = now;
         return Task.FromResult(true);
     }
+
+    public Task<bool> Add(Communication seen, CancellationToken ct)
+    {
+        if (Held.Any(c => c.Provider == seen.Provider && c.ProviderId == seen.ProviderId)) return Task.FromResult(false);
+        Held.Add(seen);
+        return Task.FromResult(true);
+    }
+
+    public Task<Communication?> FindByProvider(string provider, string providerId, CancellationToken ct) =>
+        Task.FromResult(Held.SingleOrDefault(c => c.Provider == provider && c.ProviderId == providerId));
 
     public Task<Communication?> Find(Guid id, CancellationToken ct) => Task.FromResult(Held.SingleOrDefault(c => c.Id == id));
 
@@ -60,6 +70,37 @@ internal sealed class Provider : IEmailSender, ITextCarrier
     {
         Asked.Add(text);
         return Task.FromResult(Answer(text));
+    }
+}
+
+/// <summary>Where each history has been read to, in memory.</summary>
+internal sealed class MemorySources : ISources
+{
+    public Dictionary<string, Domain.Sources.Source> Held { get; } = [];
+    public Task<Domain.Sources.Source> Get(string key, CancellationToken ct) =>
+        Task.FromResult(Held.GetValueOrDefault(key) ?? Domain.Sources.Source.New(key));
+    public Task Save(Domain.Sources.Source source, CancellationToken ct) { Held[source.Key] = source; return Task.CompletedTask; }
+}
+
+/// <summary>A provider's history: answers each window from a script, and keeps the windows it was asked for.</summary>
+internal sealed class History : ITextLog, ICallLog
+{
+    public List<Domain.Sources.Window> Asked { get; } = [];
+    public Func<Domain.Sources.Window, IEnumerable<TextSeen>> Texts { get; set; } = _ => [];
+    public Func<Domain.Sources.Window, IEnumerable<CallSeen>> Calls { get; set; } = _ => [];
+
+    public async IAsyncEnumerable<TextSeen> Read(Domain.Sources.Window window, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+    {
+        Asked.Add(window);
+        await Task.Yield();
+        foreach (var seen in Texts(window)) yield return seen;
+    }
+
+    async IAsyncEnumerable<CallSeen> ICallLog.Read(Domain.Sources.Window window, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+    {
+        Asked.Add(window);
+        await Task.Yield();
+        foreach (var seen in Calls(window)) yield return seen;
     }
 }
 

@@ -21,8 +21,25 @@ public sealed class PostgresLedger(IDbContextFactory<LedgerDb> dbs) : ILedger
 
         await using var again = await dbs.CreateDbContextAsync(ct);
         var held = await again.Communications.AsNoTracking().Include(c => c.References).SingleAsync(
-            c => c.Caller == communication.Origin.Caller && c.IdempotencyKey == communication.Origin.Key, ct);
+            c => c.Caller == communication.Origin!.Caller && c.IdempotencyKey == communication.Origin.Key, ct);
         return Rows.ToDomain(held);
+    }
+
+    public async Task<bool> Add(Communication seen, CancellationToken ct)
+    {
+        await using var db = await dbs.CreateDbContextAsync(ct);
+        db.Communications.Add(Rows.Of(seen));
+        try { await db.SaveChangesAsync(ct); return true; }
+        // The (provider, provider id) index is the guard: the same fact seen twice is one communication.
+        catch (DbUpdateException taken) when (taken.InnerException is PostgresException { SqlState: "23505" }) { return false; }
+    }
+
+    public async Task<Communication?> FindByProvider(string provider, string providerId, CancellationToken ct)
+    {
+        await using var db = await dbs.CreateDbContextAsync(ct);
+        var row = await db.Communications.AsNoTracking().Include(c => c.References)
+            .SingleOrDefaultAsync(c => c.Provider == provider && c.ProviderId == providerId, ct);
+        return row is null ? null : Rows.ToDomain(row);
     }
 
     public async Task<bool> Swap(Communication was, Communication now, CancellationToken ct)
@@ -31,6 +48,8 @@ public sealed class PostgresLedger(IDbContextFactory<LedgerDb> dbs) : ILedger
         // Timestamps are kept to the microsecond; compare at that grain.
         var attempted = Rows.Micros(was.AttemptedAt);
         var (code, detail, attemptedNow) = (now.Failure?.Code, now.Failure?.Detail, Rows.Micros(now.AttemptedAt));
+        var call = now.Content as CallContent;
+        var (duration, result, recording) = (call?.DurationSeconds, call?.Result, call?.RecordingId);
         var moved = await db.Communications
             .Where(c => c.Id == was.Id && c.Status == was.Status && c.AttemptedAt == attempted)
             .ExecuteUpdateAsync(s => s
@@ -39,6 +58,9 @@ public sealed class PostgresLedger(IDbContextFactory<LedgerDb> dbs) : ILedger
                 .SetProperty(c => c.FailureCode, code)
                 .SetProperty(c => c.ProviderDetail, detail)
                 .SetProperty(c => c.AttemptedAt, attemptedNow)
+                .SetProperty(c => c.DurationSeconds, duration)
+                .SetProperty(c => c.CallResult, result)
+                .SetProperty(c => c.RecordingId, recording)
                 .SetProperty(c => c.SentAt, now.SentAt)
                 .SetProperty(c => c.DeliveredAt, now.DeliveredAt), ct);
         return moved == 1;
@@ -61,16 +83,16 @@ public sealed class PostgresLedger(IDbContextFactory<LedgerDb> dbs) : ILedger
             rows = rows.Where(c => c.References.Any(r => r.Kind == reference.Kind && r.RefId == reference.Id));
         if (query.Channel is { } channel) rows = rows.Where(c => c.Channel == channel);
         if (query.Direction is { } direction) rows = rows.Where(c => c.Direction == direction);
-        if (query.Since is { } since) rows = rows.Where(c => c.RequestedAt >= since);
-        if (query.Until is { } until) rows = rows.Where(c => c.RequestedAt < until);
+        if (query.Since is { } since) rows = rows.Where(c => c.OccurredAt >= since);
+        if (query.Until is { } until) rows = rows.Where(c => c.OccurredAt < until);
         if (Cursor(query.Cursor) is var (at, seq))
-            rows = rows.Where(c => c.RequestedAt < at || (c.RequestedAt == at && c.Seq < seq));
+            rows = rows.Where(c => c.OccurredAt < at || (c.OccurredAt == at && c.Seq < seq));
 
-        var page = await rows.OrderByDescending(c => c.RequestedAt).ThenByDescending(c => c.Seq)
+        var page = await rows.OrderByDescending(c => c.OccurredAt).ThenByDescending(c => c.Seq)
             .Take(query.Limit + 1).ToListAsync(ct);
         var more = page.Count > query.Limit;
         if (more) page.RemoveAt(page.Count - 1);
-        var next = more ? string.Create(CultureInfo.InvariantCulture, $"{page[^1].RequestedAt.UtcTicks}_{page[^1].Seq}") : null;
+        var next = more ? string.Create(CultureInfo.InvariantCulture, $"{page[^1].OccurredAt.UtcTicks}_{page[^1].Seq}") : null;
         return new CommunicationPage([.. page.Select(Rows.ToDomain)], next);
     }
 
@@ -92,6 +114,7 @@ internal static class Rows
     internal static CommunicationRow Of(Communication c)
     {
         var email = c.Content as EmailContent;
+        var call = c.Content as CallContent;
         return new CommunicationRow
         {
             Id = c.Id, Channel = c.Channel, Direction = c.Direction, Purpose = c.Purpose, Status = c.Status,
@@ -100,9 +123,10 @@ internal static class Rows
             BodyText = email is not null ? email.Text : (c.Content as TextContent)?.Body,
             Cc = [.. email?.Cc ?? []], Bcc = [.. email?.Bcc ?? []],
             Provider = c.Provider, ProviderId = c.ProviderId, FailureCode = c.Failure?.Code,
-            ProviderDetail = c.Failure?.Detail, Caller = c.Origin.Caller, IdempotencyKey = c.Origin.Key,
-            BodyHash = c.Origin.BodyHash, Actor = c.Origin.Actor, Reason = c.Origin.Reason,
-            RequestedAt = Micros(c.RequestedAt), AttemptedAt = Micros(c.AttemptedAt),
+            ProviderDetail = c.Failure?.Detail, Caller = c.Origin?.Caller, IdempotencyKey = c.Origin?.Key,
+            BodyHash = c.Origin?.BodyHash, Actor = c.Origin?.Actor, Reason = c.Origin?.Reason,
+            DurationSeconds = call?.DurationSeconds, CallResult = call?.Result, RecordingId = call?.RecordingId,
+            OccurredAt = Micros(c.OccurredAt), AttemptedAt = Micros(c.AttemptedAt),
             SentAt = c.SentAt, DeliveredAt = c.DeliveredAt,
             References = [.. c.References.Select(r => new ReferenceRow { CommunicationId = c.Id, Kind = r.Kind, RefId = r.Id })],
         };
@@ -112,13 +136,17 @@ internal static class Rows
     {
         Id = row.Id, Channel = row.Channel, Direction = row.Direction, Purpose = row.Purpose,
         From = row.FromAddress, To = row.ToAddress,
-        Content = row.Channel == Channel.Email
-            ? new EmailContent(row.Subject ?? "", row.BodyHtml ?? "", row.BodyText, row.Cc, row.Bcc, row.ReplyTo, row.FromName)
-            : new TextContent(row.BodyText ?? ""),
+        Content = row.Channel switch
+        {
+            Channel.Email => new EmailContent(row.Subject ?? "", row.BodyHtml ?? "", row.BodyText, row.Cc, row.Bcc, row.ReplyTo, row.FromName),
+            Channel.Call => new CallContent(row.DurationSeconds ?? 0, row.CallResult, row.RecordingId),
+            _ => new TextContent(row.BodyText ?? ""),
+        },
         Status = row.Status, Provider = row.Provider, ProviderId = row.ProviderId,
         Failure = row.FailureCode is null ? null : new Failure(row.FailureCode, row.ProviderDetail),
-        Origin = new Origin(row.Caller ?? "", row.IdempotencyKey ?? "", row.BodyHash ?? "", row.Actor, row.Reason),
+        Origin = row.Caller is null ? null
+            : new Origin(row.Caller, row.IdempotencyKey ?? "", row.BodyHash ?? "", row.Actor ?? row.Caller, row.Reason),
         References = [.. row.References.OrderBy(r => r.Kind).ThenBy(r => r.RefId).Select(r => Reference.Of(r.Kind, r.RefId).Value)],
-        RequestedAt = row.RequestedAt, AttemptedAt = row.AttemptedAt, SentAt = row.SentAt, DeliveredAt = row.DeliveredAt,
+        OccurredAt = row.OccurredAt, AttemptedAt = row.AttemptedAt, SentAt = row.SentAt, DeliveredAt = row.DeliveredAt,
     };
 }

@@ -73,7 +73,7 @@ public sealed class Sender(ILedger ledger, IEmailSender emails, ITextCarrier tex
         if (await ledger.Begin(fresh, ct) is { } held)
         {
             var now = clock.GetUtcNow();
-            switch (Sends.Of(held, fresh.Origin.BodyHash, now))
+            switch (Sends.Of(held, fresh.Origin!.BodyHash, now))
             {
                 case Replay.Mismatch: return Result.Failure<Communication>(Errors.KeyReused);
                 case Replay.InProgress: return Result.Failure<Communication>(Errors.InProgress);
@@ -105,7 +105,7 @@ public sealed class Sender(ILedger ledger, IEmailSender emails, ITextCarrier tex
         // The request may be gone by now; the record of what the provider said must still be written.
         await ledger.Swap(current, settled, CancellationToken.None);
         log.LogInformation("communication {Communication} {Channel} by {Caller} is {Status} {Failure}",
-            settled.Id, settled.Channel, settled.Origin.Caller, settled.Status, settled.Failure?.Code);
+            settled.Id, settled.Channel, settled.Origin?.Caller, settled.Status, settled.Failure?.Code);
         return settled;
     }
 

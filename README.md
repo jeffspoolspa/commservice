@@ -19,7 +19,11 @@ Secrets are never in the repo: locally `dotnet user-secrets --project src/Servic
 `__Name`, `__ReplyTo`, `__Bcc__0`, the same under `Senders__Marketing__`, and `Senders__TextLine`). A sender that is
 not set leaves that kind of send refused; one that is set but is not an address stops the service at start.
 
-Commands: `callers add <name>` (prints a key once), `callers revoke <name>`. The service applies its own migrations
+Reading RingCentral's texts and call log is off until `Ingestion__Enabled=true`; then it runs every
+`Ingestion__EveryMinutes` (5). The first read goes back three months.
+
+Commands: `callers add <name>` (prints a key once), `callers revoke <name>`, `sync texts` and `sync calls` (one read
+to the present, by hand). The service applies its own migrations
 on start and runs as one replica. Logs are one JSON object per line, with the caller in scope; no log line carries a
 recipient.
 

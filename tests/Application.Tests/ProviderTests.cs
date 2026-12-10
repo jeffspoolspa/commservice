@@ -23,6 +23,12 @@ public class ProviderTests
         RingCentral = { ClientId = "id", ClientSecret = "secret", Jwt = "jwt", Server = "https://rc.test" },
     };
 
+    private static RingCentralTextCarrier Carrier(Wire wire, ProviderOptions options)
+    {
+        var monitor = new Monitor<ProviderOptions>(options);
+        return new RingCentralTextCarrier(wire, monitor, new RingCentralSession(wire, monitor, new Clock(Noon)));
+    }
+
     [Fact]
     public async Task Resend_is_sent_the_email_under_our_key_and_its_id_is_the_provider_id()
     {
@@ -69,7 +75,7 @@ public class ProviderTests
         var wire = new Wire((request, _) => request.RequestUri!.AbsolutePath.EndsWith("/oauth/token")
             ? Wire.Json(200, """{"access_token":"tok","expires_in":3600}""")
             : Wire.Json(200, """{"id":987654}"""));
-        var carrier = new RingCentralTextCarrier(wire, new Monitor<ProviderOptions>(Configured()), new Clock(Noon));
+        var carrier = Carrier(wire, Configured());
 
         var answer = await carrier.Send(Text(), default);
         await carrier.Send(Text(), default);
@@ -91,7 +97,7 @@ public class ProviderTests
     public async Task A_token_ringcentral_will_not_give_means_nothing_was_sent()
     {
         var wire = new Wire((_, _) => Wire.Json(400, """{"error":"invalid_grant"}"""));
-        var answer = await new RingCentralTextCarrier(wire, new Monitor<ProviderOptions>(Configured()), new Clock(Noon)).Send(Text(), default);
+        var answer = await Carrier(wire, Configured()).Send(Text(), default);
         Assert.Equal(ProviderOutcome.NotTaken, answer.Outcome);
         Assert.Single(wire.Sent);
     }
@@ -100,7 +106,7 @@ public class ProviderTests
     public async Task With_ringcentral_not_configured_nothing_is_asked()
     {
         var wire = new Wire((_, _) => Wire.Json(200, "{}"));
-        var answer = await new RingCentralTextCarrier(wire, new Monitor<ProviderOptions>(new()), new Clock(Noon)).Send(Text(), default);
+        var answer = await Carrier(wire, new()).Send(Text(), default);
         Assert.Equal(ProviderOutcome.NotTaken, answer.Outcome);
         Assert.Empty(wire.Sent);
     }
@@ -117,7 +123,7 @@ public class ProviderTests
             var (email, text) = (Email(), Text());
 
             var emailed = await new ResendEmailSender(wire, new Monitor<ProviderOptions>(options)).Send(email, "pk-1", default);
-            var texted = await new RingCentralTextCarrier(wire, new Monitor<ProviderOptions>(options), new Clock(Noon)).Send(text, default);
+            var texted = await Carrier(wire, options).Send(text, default);
 
             Assert.Empty(wire.Sent);
             Assert.Equal((ProviderOutcome.Accepted, $"outbox:{email.Id}.html"), (emailed.Outcome, emailed.ProviderId));

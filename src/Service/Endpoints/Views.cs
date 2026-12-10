@@ -9,18 +9,26 @@ public sealed record Refusal(string Code, string Message);
 public sealed record ReferenceView(string Kind, string Id);
 
 /// <summary>A communication as callers see it, without its body. <see cref="Failure"/> is our code for why it did not
-/// go; it never repeats the recipient.</summary>
+/// go; it never repeats the recipient. Purpose, reason, actor and caller are null for what nobody asked us to send
+/// (a text that came in, a call, a text typed in the carrier's own app). The call fields are null for anything else.</summary>
 public record CommunicationView(
-    Guid Id, Channel Channel, Direction Direction, Purpose Purpose, Status Status, string From, string To,
-    string? Subject, string Provider, string? ProviderId, string? Failure, string? Reason, string Actor, string Caller,
-    IReadOnlyList<ReferenceView> References, DateTimeOffset RequestedAt, DateTimeOffset? SentAt,
-    DateTimeOffset? DeliveredAt)
+    Guid Id, Channel Channel, Direction Direction, Purpose? Purpose, Status Status, string From, string To,
+    string? Subject, string Provider, string? ProviderId, string? Failure, string? Reason, string? Actor, string? Caller,
+    IReadOnlyList<ReferenceView> References, DateTimeOffset OccurredAt, DateTimeOffset? SentAt,
+    DateTimeOffset? DeliveredAt, int? DurationSeconds, string? CallResult, string? RecordingId)
 {
-    public static CommunicationView Of(Communication c) => new(
-        c.Id, c.Channel, c.Direction, c.Purpose, c.Status, c.From, c.To, (c.Content as EmailContent)?.Subject,
-        c.Provider, c.ProviderId, c.Failure?.Code, c.Origin.Reason, c.Origin.Actor, c.Origin.Caller,
-        [.. c.References.Select(r => new ReferenceView(r.Kind, r.Id))], c.RequestedAt, c.SentAt, c.DeliveredAt);
+    public static CommunicationView Of(Communication c)
+    {
+        var call = c.Content as CallContent;
+        return new(c.Id, c.Channel, c.Direction, c.Purpose, c.Status, c.From, c.To, (c.Content as EmailContent)?.Subject,
+            c.Provider, c.ProviderId, c.Failure?.Code, c.Origin?.Reason, c.Origin?.Actor, c.Origin?.Caller,
+            [.. c.References.Select(r => new ReferenceView(r.Kind, r.Id))], c.OccurredAt, c.SentAt, c.DeliveredAt,
+            call?.DurationSeconds, call?.Result, call?.RecordingId);
+    }
 }
+
+/// <summary>How far one provider history has been read, and how its last read went.</summary>
+public sealed record SourceView(string Key, DateTimeOffset? ReadThrough, DateTimeOffset? LastRunAt, string? LastFailure);
 
 /// <summary>One communication whole: what was sent, and the provider's own words when it did not go.</summary>
 public sealed record CommunicationRead(

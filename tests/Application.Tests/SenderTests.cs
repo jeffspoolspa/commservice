@@ -27,7 +27,7 @@ public class SenderTests
 
         Assert.Equal((Status.Sent, "p-1", "+19125550142", "+19125550100"), (sent.Status, sent.ProviderId, sent.To, sent.From));
         Assert.Equal("visit:E-1", Assert.Single(sent.References).ToString());
-        Assert.Equal("billing-app", sent.Origin.Actor);     // nobody named: the caller is the actor
+        Assert.Equal("billing-app", sent.Origin!.Actor);     // nobody named: the caller is the actor
         Assert.Equal(sent, Assert.Single(_ledger.Held));
     }
 

@@ -15,6 +15,18 @@ public static class CommunicationEndpoints
         v1.MapPost("/emails", async (HttpContext http, SendEmail ask, Sender sender, CancellationToken ct) =>
             Answers.OfSend(await sender.Email(RequireCaller.Of(http), Answers.Key(http), ask, ct)));
 
+        // How far the texts and the call log have been read: what a search can and cannot yet show.
+        v1.MapGet("/sources", async (Application.Abstractions.ISources sources, CancellationToken ct) =>
+        {
+            var views = new List<SourceView>();
+            foreach (var key in new[] { Domain.Sources.Source.Texts, Domain.Sources.Source.Calls })
+            {
+                var source = await sources.Get(key, ct);
+                views.Add(new SourceView(source.Key, source.ReadThrough, source.LastRunAt, source.LastFailure));
+            }
+            return Results.Json(views);
+        });
+
         v1.MapGet("/communications/{id:guid}", async (Guid id, CommunicationReads reads, CancellationToken ct) =>
         {
             var found = await reads.One(id, ct);
