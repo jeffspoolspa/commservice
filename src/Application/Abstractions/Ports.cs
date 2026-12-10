@@ -1,4 +1,5 @@
 using Domain.Communications;
+using Domain.Sources;
 
 namespace Application.Abstractions;
 
@@ -13,6 +14,27 @@ public interface IEmailSender
 public interface ITextCarrier
 {
     Task<ProviderAnswer> Send(Communication text, CancellationToken ct);
+}
+
+/// <summary>The carrier's own record of the texts on our line, sent and received.</summary>
+public interface ITextLog
+{
+    IAsyncEnumerable<TextSeen> Read(Window window, CancellationToken ct);
+}
+
+/// <summary>The carrier's log of finished calls.</summary>
+public interface ICallLog
+{
+    IAsyncEnumerable<CallSeen> Read(Window window, CancellationToken ct);
+}
+
+/// <summary>How far each provider history has been read, kept by the Ledger.</summary>
+public interface ISources
+{
+    /// <summary>The source under this key; a new one, never read, when there is none yet.</summary>
+    Task<Source> Get(string key, CancellationToken ct);
+
+    Task Save(Source source, CancellationToken ct);
 }
 
 /// <summary>What to look for. A contact point is a normalized phone number or email address.</summary>
@@ -33,6 +55,12 @@ public interface ILedger
     /// <summary>Replaces <paramref name="was"/> with <paramref name="now"/> only if the ledger still holds it as it
     /// was (same status, same attempt). False means another request moved it first.</summary>
     Task<bool> Swap(Communication was, Communication now, CancellationToken ct);
+
+    /// <summary>Records a communication seen at a provider. False, and nothing recorded, when the ledger already
+    /// holds that provider id.</summary>
+    Task<bool> Add(Communication seen, CancellationToken ct);
+
+    Task<Communication?> FindByProvider(string provider, string providerId, CancellationToken ct);
 
     Task<Communication?> Find(Guid id, CancellationToken ct);
 

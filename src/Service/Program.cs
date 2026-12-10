@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Application.Abstractions;
+using Application.Ingesting;
 using Application.Reads;
 using Application.Sending;
 using Ledger;
@@ -9,6 +10,7 @@ using Microsoft.EntityFrameworkCore;
 using Providers;
 using Service.Api;
 using Service.Endpoints;
+using Service.Workers;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -38,7 +40,15 @@ builder.Services.AddSingleton(
     (builder.Configuration.GetSection(SenderSettings.Section).Get<SenderSettings>() ?? new SenderSettings()).Book());
 builder.Services.AddSingleton<ILedger, PostgresLedger>();
 builder.Services.AddSingleton<IEmailSender, ResendEmailSender>();
+builder.Services.AddSingleton<RingCentralSession>();
 builder.Services.AddSingleton<ITextCarrier, RingCentralTextCarrier>();
+builder.Services.AddSingleton<RingCentralHistory>();
+builder.Services.AddSingleton<ITextLog>(sp => sp.GetRequiredService<RingCentralHistory>());
+builder.Services.AddSingleton<ICallLog>(sp => sp.GetRequiredService<RingCentralHistory>());
+builder.Services.AddSingleton<ISources, PostgresSources>();
+builder.Services.AddSingleton<Ingestion>();
+builder.Services.Configure<IngestionSettings>(builder.Configuration.GetSection(IngestionSettings.Section));
+builder.Services.AddHostedService<IngestionWorker>();
 builder.Services.AddSingleton<Sender>();
 builder.Services.AddSingleton<CommunicationReads>();
 builder.Services.AddSingleton<Callers>();
@@ -51,7 +61,16 @@ await using (var db = await app.Services.GetRequiredService<IDbContextFactory<Le
 
 if (args is ["callers", .. var rest])
     return await CallerCommands.Run(app.Services, rest);
-if (args.Length > 0) { Console.Error.WriteLine("commands: callers add|revoke <name>"); return 2; }
+if (args is ["sync", var what and ("texts" or "calls")])
+{
+    // One read to the present, by hand: the first backfill, or a look at why the worker's reads fail.
+    var ingestion = app.Services.GetRequiredService<Ingestion>();
+    var report = what == "texts" ? await ingestion.Texts(CancellationToken.None) : await ingestion.Calls(CancellationToken.None);
+    Console.WriteLine($"{report.Source}: {report.Seen} seen, {report.Added} added, {report.Changed} changed, read through {report.ReadThrough:u}"
+        + (report.Failure is null ? "" : $"; stopped: {report.Failure}"));
+    return report.Failure is null ? 0 : 1;
+}
+if (args.Length > 0) { Console.Error.WriteLine("commands: callers add|revoke <name> · sync texts|calls"); return 2; }
 
 app.MapGet("/health", () => Results.Ok(new { ok = true }));
 

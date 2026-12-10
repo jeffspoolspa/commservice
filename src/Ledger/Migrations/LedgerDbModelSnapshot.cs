@@ -69,7 +69,6 @@ namespace Ledger.Migrations
                         .HasColumnName("id");
 
                     b.Property<string>("Actor")
-                        .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("actor");
 
@@ -94,6 +93,10 @@ namespace Ledger.Migrations
                         .HasColumnType("text")
                         .HasColumnName("body_text");
 
+                    b.Property<string>("CallResult")
+                        .HasColumnType("text")
+                        .HasColumnName("call_result");
+
                     b.Property<string>("Caller")
                         .HasColumnType("text")
                         .HasColumnName("caller");
@@ -117,6 +120,10 @@ namespace Ledger.Migrations
                         .HasColumnType("text")
                         .HasColumnName("direction");
 
+                    b.Property<int?>("DurationSeconds")
+                        .HasColumnType("integer")
+                        .HasColumnName("duration_seconds");
+
                     b.Property<string>("FailureCode")
                         .HasColumnType("text")
                         .HasColumnName("failure_code");
@@ -134,6 +141,10 @@ namespace Ledger.Migrations
                         .HasColumnType("text")
                         .HasColumnName("idempotency_key");
 
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at");
+
                     b.Property<string>("Provider")
                         .IsRequired()
                         .HasColumnType("text")
@@ -148,7 +159,6 @@ namespace Ledger.Migrations
                         .HasColumnName("provider_id");
 
                     b.Property<string>("Purpose")
-                        .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("purpose");
 
@@ -156,13 +166,13 @@ namespace Ledger.Migrations
                         .HasColumnType("text")
                         .HasColumnName("reason");
 
+                    b.Property<string>("RecordingId")
+                        .HasColumnType("text")
+                        .HasColumnName("recording_id");
+
                     b.Property<string>("ReplyTo")
                         .HasColumnType("text")
                         .HasColumnName("reply_to");
-
-                    b.Property<DateTimeOffset>("RequestedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("requested_at");
 
                     b.Property<DateTimeOffset?>("SentAt")
                         .HasColumnType("timestamp with time zone")
@@ -197,13 +207,13 @@ namespace Ledger.Migrations
                     b.HasIndex("Caller", "IdempotencyKey")
                         .IsUnique();
 
-                    b.HasIndex("FromAddress", "RequestedAt");
+                    b.HasIndex("FromAddress", "OccurredAt");
 
                     b.HasIndex("Provider", "ProviderId")
                         .IsUnique()
                         .HasFilter("provider_id is not null");
 
-                    b.HasIndex("ToAddress", "RequestedAt");
+                    b.HasIndex("ToAddress", "OccurredAt");
 
                     b.ToTable("communications", "comms");
                 });
@@ -227,6 +237,29 @@ namespace Ledger.Migrations
                     b.HasIndex("Kind", "RefId");
 
                     b.ToTable("communication_references", "comms");
+                });
+
+            modelBuilder.Entity("Ledger.SourceRow", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasColumnType("text")
+                        .HasColumnName("key");
+
+                    b.Property<string>("LastFailure")
+                        .HasColumnType("text")
+                        .HasColumnName("last_failure");
+
+                    b.Property<DateTimeOffset?>("LastRunAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_run_at");
+
+                    b.Property<DateTimeOffset?>("ReadThrough")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("read_through");
+
+                    b.HasKey("Key");
+
+                    b.ToTable("sources", "comms");
                 });
 
             modelBuilder.Entity("Ledger.ReferenceRow", b =>

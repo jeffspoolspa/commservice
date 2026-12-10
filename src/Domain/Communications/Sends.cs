@@ -32,16 +32,17 @@ public static class Sends
     /// </summary>
     public static Replay Of(Communication held, string bodyHash, DateTimeOffset now)
     {
-        if (held.Origin.BodyHash != bodyHash) return Replay.Mismatch;
-        var providerRemembers = held.Channel == Channel.Email && now - held.RequestedAt < EmailKeyMemory;
+        if (held.Origin?.BodyHash != bodyHash) return Replay.Mismatch;
+        var providerRemembers = held.Channel == Channel.Email && now - held.OccurredAt < EmailKeyMemory;
         return held.Status switch
         {
-            Status.Sent or Status.Delivered => Replay.Answer,
-            Status.Failed => held.Failure?.Code == Failure.ProviderNotTaken ? Replay.RunAgain : Replay.Answer,
-            Status.Unconfirmed => providerRemembers ? Replay.RunAgain : Replay.Answer,
-            _ => now - held.AttemptedAt <= Abandoned ? Replay.InProgress
+            Status.Requested => now - held.AttemptedAt <= Abandoned ? Replay.InProgress
                 : providerRemembers ? Replay.RunAgain
                 : Replay.Abandon,
+            Status.Failed => held.Failure?.Code == Failure.ProviderNotTaken ? Replay.RunAgain : Replay.Answer,
+            Status.Unconfirmed => providerRemembers ? Replay.RunAgain : Replay.Answer,
+            // It went (Sent, Delivered), or it is not a send at all.
+            _ => Replay.Answer,
         };
     }
 

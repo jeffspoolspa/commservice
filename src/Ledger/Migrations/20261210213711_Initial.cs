@@ -42,7 +42,7 @@ namespace Ledger.Migrations
                         .Annotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.IdentityAlwaysColumn),
                     channel = table.Column<string>(type: "text", nullable: false),
                     direction = table.Column<string>(type: "text", nullable: false),
-                    purpose = table.Column<string>(type: "text", nullable: false),
+                    purpose = table.Column<string>(type: "text", nullable: true),
                     status = table.Column<string>(type: "text", nullable: false),
                     from_address = table.Column<string>(type: "text", nullable: false),
                     to_address = table.Column<string>(type: "text", nullable: false),
@@ -60,9 +60,12 @@ namespace Ledger.Migrations
                     caller = table.Column<string>(type: "text", nullable: true),
                     idempotency_key = table.Column<string>(type: "text", nullable: true),
                     body_hash = table.Column<string>(type: "text", nullable: true),
-                    actor = table.Column<string>(type: "text", nullable: false),
+                    actor = table.Column<string>(type: "text", nullable: true),
                     reason = table.Column<string>(type: "text", nullable: true),
-                    requested_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
+                    duration_seconds = table.Column<int>(type: "integer", nullable: true),
+                    call_result = table.Column<string>(type: "text", nullable: true),
+                    recording_id = table.Column<string>(type: "text", nullable: true),
+                    occurred_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
                     attempted_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
                     sent_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
                     delivered_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true)
@@ -70,6 +73,21 @@ namespace Ledger.Migrations
                 constraints: table =>
                 {
                     table.PrimaryKey("PK_communications", x => x.id);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "sources",
+                schema: "comms",
+                columns: table => new
+                {
+                    key = table.Column<string>(type: "text", nullable: false),
+                    read_through = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                    last_run_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                    last_failure = table.Column<string>(type: "text", nullable: true)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_sources", x => x.key);
                 });
 
             migrationBuilder.CreateTable(
@@ -122,10 +140,10 @@ namespace Ledger.Migrations
                 unique: true);
 
             migrationBuilder.CreateIndex(
-                name: "IX_communications_from_address_requested_at",
+                name: "IX_communications_from_address_occurred_at",
                 schema: "comms",
                 table: "communications",
-                columns: new[] { "from_address", "requested_at" });
+                columns: new[] { "from_address", "occurred_at" });
 
             migrationBuilder.CreateIndex(
                 name: "IX_communications_provider_provider_id",
@@ -143,10 +161,10 @@ namespace Ledger.Migrations
                 unique: true);
 
             migrationBuilder.CreateIndex(
-                name: "IX_communications_to_address_requested_at",
+                name: "IX_communications_to_address_occurred_at",
                 schema: "comms",
                 table: "communications",
-                columns: new[] { "to_address", "requested_at" });
+                columns: new[] { "to_address", "occurred_at" });
         }
 
         /// <inheritdoc />
@@ -158,6 +176,10 @@ namespace Ledger.Migrations
 
             migrationBuilder.DropTable(
                 name: "communication_references",
+                schema: "comms");
+
+            migrationBuilder.DropTable(
+                name: "sources",
                 schema: "comms");
 
             migrationBuilder.DropTable(

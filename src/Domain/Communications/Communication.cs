@@ -12,9 +12,10 @@ public enum Direction { Inbound, Outbound }
 /// never blocks a transactional send.</summary>
 public enum Purpose { Transactional, Marketing }
 
-/// <summary>Requested: recorded, no answer yet. Sent: the provider took it. Delivered: the provider says it arrived.
-/// Failed: it did not go. Unconfirmed: the provider gave no answer we can trust; it may have gone.</summary>
-public enum Status { Requested, Sent, Delivered, Failed, Unconfirmed }
+/// <summary>How it went. Of what we send: Requested (recorded, no answer yet), Sent (the provider took it), Delivered
+/// (the provider says it arrived), Failed (it did not go), Unconfirmed (the provider gave no answer we can trust; it
+/// may have gone). Of what reaches us: Received. Of a call, either way: Answered, Missed, or Voicemail.</summary>
+public enum Status { Requested, Sent, Delivered, Failed, Unconfirmed, Received, Answered, Missed, Voicemail }
 
 /// <summary>A caller's own tag on a send: what the message is about, in the caller's terms. Stored and filtered by,
 /// never interpreted.</summary>
@@ -49,6 +50,9 @@ public sealed record EmailContent(
 
 public sealed record TextContent(string Body) : Content;
 
+/// <summary>A call: how long it lasted, the carrier's own word for how it ended, and its recording when there is one.</summary>
+public sealed record CallContent(int DurationSeconds, string? Result, string? RecordingId) : Content;
+
 /// <summary>Who asked for a send and under which key. The key makes a repeated request one communication.</summary>
 public sealed record Origin(string Caller, string Key, string BodyHash, string Actor, string? Reason);
 
@@ -61,19 +65,23 @@ public sealed record Failure(string Code, string? Detail = null)
     public const string SenderNotConfigured = "sender_not_configured";
     /// <summary>The provider said no to this message.</summary>
     public const string ProviderRefused = "provider_refused";
+    /// <summary>The carrier took it and later reported it could not deliver it.</summary>
+    public const string NotDelivered = "not_delivered";
     /// <summary>The provider did not take the request at all (a key, a permission, throttling): nothing was sent.</summary>
     public const string ProviderNotTaken = "provider_not_taken";
     /// <summary>The provider gave no answer we can trust: the message may have gone.</summary>
     public const string ProviderUnanswered = "provider_unanswered";
 }
 
-/// <summary>One email, text or call: the fact as it happened. Slice 1 makes the outbound ones.</summary>
+/// <summary>One email, text or call: the fact as it happened. Made by a send a caller asked for, or seen at a
+/// provider (<see cref="Observed"/>).</summary>
 public sealed record Communication
 {
     public required Guid Id { get; init; }
     public required Channel Channel { get; init; }
     public required Direction Direction { get; init; }
-    public required Purpose Purpose { get; init; }
+    /// <summary>Why we sent it. Null for what nobody asked us to send.</summary>
+    public required Purpose? Purpose { get; init; }
     /// <summary>The sender's address or line; empty when none was configured.</summary>
     public required string From { get; init; }
     /// <summary>The recipient, normalized; as it was given when it could not be.</summary>
@@ -83,9 +91,11 @@ public sealed record Communication
     public required string Provider { get; init; }
     public string? ProviderId { get; init; }
     public Failure? Failure { get; init; }
-    public required Origin Origin { get; init; }
+    /// <summary>Who asked us to send it. Null for what nobody asked us for: it was seen at the provider.</summary>
+    public Origin? Origin { get; init; }
     public IReadOnlyList<Reference> References { get; init; } = [];
-    public required DateTimeOffset RequestedAt { get; init; }
+    /// <summary>When it happened: when a send was asked for, when a text arrived, when a call started.</summary>
+    public required DateTimeOffset OccurredAt { get; init; }
     /// <summary>When the provider was last asked. A Requested communication is in flight from this moment.</summary>
     public required DateTimeOffset AttemptedAt { get; init; }
     public DateTimeOffset? SentAt { get; init; }
@@ -137,7 +147,7 @@ public static class Outbound
             Id = id, Channel = Channel.Text, Direction = Direction.Outbound, Purpose = purpose,
             From = senders.TextLine ?? "", To = number.IsSuccess ? number.Value.Value : (to ?? "").Trim(),
             Content = new TextContent(body), Status = Status.Requested, Provider = RingCentral, Origin = origin,
-            References = references, RequestedAt = now, AttemptedAt = now,
+            References = references, OccurredAt = now, AttemptedAt = now,
         };
         return number.IsFailure ? Refused(start, Failure.InvalidPhone)
             : senders.TextLine is null ? Refused(start, Failure.SenderNotConfigured)
@@ -162,7 +172,7 @@ public static class Outbound
             From = sender?.Address ?? "", To = address.IsSuccess ? address.Value.Value : (to ?? "").Trim(),
             Content = new EmailContent(subject, html, text, copies, blind, sender?.ReplyTo, sender?.Name),
             Status = Status.Requested, Provider = Resend, Origin = origin, References = references,
-            RequestedAt = now, AttemptedAt = now,
+            OccurredAt = now, AttemptedAt = now,
         };
         return address.IsFailure ? Refused(start, Failure.InvalidEmail)
             : sender is null ? Refused(start, Failure.SenderNotConfigured)

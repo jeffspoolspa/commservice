@@ -27,11 +27,13 @@ that Resend, Gmail or RingCentral exist. Own repo, own Postgres database, one ke
 
 ## Aggregates
 
-- **Communication.** Unique on (provider, provider id), so ingesting the same fact twice changes nothing. Immutable
-  once ingested. An outbound one carries a lifecycle: Requested → Sent → Delivered, or Failed, or Unconfirmed (the
+- **Communication.** Unique on (provider, provider id), so ingesting the same fact twice changes nothing. What
+  was ingested changes only as the provider's own record does: a text's delivery, a call's recording. An outbound one carries a lifecycle: Requested → Sent → Delivered, or Failed, or Unconfirmed (the
   provider gave no answer we can trust; it may have gone). A send that failed is still a communication, and the
   caller is given its id.
-- **Source** (a Line or a Mailbox). Holds its sync cursor and state. Only its own sync advances the cursor.
+- **Source** (a line's texts, the call log, a Mailbox). Holds how far it has been read. Only its own sync moves
+  that, and only past a stretch it read whole; each read starts a little before the last one ended, because a
+  provider's history is not final when first read.
 - **Suppression.** Made by a STOP reply, a hard bounce, a spam complaint or an unsubscribe. A marketing unsubscribe
   never blocks a transactional send.
 
@@ -50,6 +52,11 @@ that Resend, Gmail or RingCentral exist. Own repo, own Postgres database, one ke
 - A send says whether it is marketing or transactional, always; it is never guessed. The scope of suppression and
   the Sender follow from that. A purpose with no Sender configured is a send refused.
 - A refused or failed recipient is never written into an error text.
+- A text we sent is found again in the carrier's history by its provider id and only moves forward (sent, then
+  delivered or not); who asked for it and why stay. A text of ours younger than two minutes is left for the next
+  read, so it is never taken for one nobody asked for.
+- A call is answered, voicemail or missed by the carrier's word for how it ended; a word we do not know is missed,
+  and the word is kept.
 - An email seen twice (sent through Resend, then found in the mailbox) is one communication, matched on its RFC
   Message-ID.
 
@@ -73,6 +80,8 @@ that Resend, Gmail or RingCentral exist. Own repo, own Postgres database, one ke
 | `IMailboxReader` | Gmail (service account, read-only, the one mailbox) |
 | `ITextCarrier` | RingCentral |
 | `ICallCarrier` | RingCentral |
+| `ITextLog`, `ICallLog` | RingCentral (message store, company call log) |
+| `ISources` | Postgres |
 | `ILedger` | Postgres |
 
 ## API

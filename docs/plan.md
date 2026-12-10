@@ -7,7 +7,15 @@
      contact point, by reference and by id.
    - 1b, to do: deploy (Railway service, its database, the provider keys and the Senders as variables), and one
      real text and one real email sent through it.
-2. **Texts and calls in.** RingCentral ingestion of texts and the call log, three months back. Query by number.
+2. **Texts and calls in.**
+   - 2a, built: reading RingCentral's texts and company call log into the ledger, three months back on the first
+     read and every few minutes after; a sent text's delivery brought up to date; query by number; `GET /v1/sources`.
+     Checked against a stand-in for RingCentral only. The record shapes are from RingCentral's guides.
+   - 2b, to do, with 1b: the first read against the real account (`sync texts`, `sync calls`), and the shapes
+     corrected where the real answers differ. The call log needs the RingCentral user behind the JWT to be an admin;
+     texts are those of that user's extension only.
+   - Known gap: a text left `unconfirmed` that did go is seen again as a text nobody asked for; the two are not
+     yet matched.
 3. **Mail in.** The jpsbilling Gmail mailbox, three months back. Query by address. Resend callbacks and suppressions.
 4. **Calls out and events.** PlaceCall (RingOut). Events out to callers.
 

@@ -63,12 +63,25 @@ One communication whole:
 { "communication": { "id": "…", "channel": "email", "direction": "outbound", "purpose": "transactional",
     "status": "sent", "from": "…", "to": "pat@example.com", "subject": "Your invoice", "provider": "resend",
     "providerId": "…", "failure": null, "reason": "invoice_sent", "actor": "…", "caller": "…",
-    "references": [{ "kind": "invoice", "id": "INV-1" }], "requestedAt": "…", "sentAt": "…", "deliveredAt": null },
+    "references": [{ "kind": "invoice", "id": "INV-1" }], "occurredAt": "…", "sentAt": "…", "deliveredAt": null,
+    "durationSeconds": null, "callResult": null, "recordingId": null },
   "html": "<p>…</p>", "text": null, "body": null, "cc": [], "bcc": [], "replyTo": "…", "fromName": "…",
   "providerDetail": null }
 ```
 
 `body` is a text's; `html` and `text` are an email's. 404 `not_found` when there is none.
+
+`occurredAt` is when it happened: when a send was asked for, when a text arrived, when a call started.
+
+| `status` | |
+|---|---|
+| `requested`, `sent`, `delivered`, `failed`, `unconfirmed` | Something we sent, or a text sent from the carrier's own app. `delivered` and a `failed` with `not_delivered` come from the carrier's record, minutes after the send. |
+| `received` | A text that came in. |
+| `answered`, `missed`, `voicemail` | A call, either direction. `callResult` is the carrier's own word for how it ended, `durationSeconds` its length, `recordingId` the carrier's id of the recording when there is one. |
+
+What nobody asked this service to send (a text that came in, a call, a text typed in the carrier's app) has null
+`purpose`, `reason`, `actor` and `caller`. A party that is not a phone number is shown as the carrier gave it; an
+extension is `ext:101`.
 
 ### `GET /v1/communications`
 
@@ -86,6 +99,18 @@ Communications with a contact point, or tagged with a reference, newest first, w
 At least one of `phone`, `email` and `reference` is required. The answer is `{ "communications": […], "next": "…" }`;
 `next` is null on the last page.
 
+### `GET /v1/sources`
+
+How far each provider history has been read, so a caller knows what a search can show:
+
+```json
+[{ "key": "ringcentral:texts", "readThrough": "…", "lastRunAt": "…", "lastFailure": null },
+ { "key": "ringcentral:calls", "readThrough": "…", "lastRunAt": "…", "lastFailure": null }]
+```
+
+Texts and calls are read every few minutes, so a search is behind the carrier by that much. `readThrough` null
+means that history has never been read; `lastFailure` is why the last read stopped, and clears on the next good one.
+
 ## Not yet
 
-Calls, inbound texts and mail, delivery updates, suppressions and events out: slices 2 to 4 (`docs/plan.md`).
+Placing calls, mail in, email delivery updates, suppressions and events out: slices 3 and 4 (`docs/plan.md`).
