@@ -21,10 +21,11 @@ Secrets are never in the repo: locally `dotnet user-secrets --project src/Servic
 `Providers__Resend__WebhookSecret` for Resend's callbacks on `/v1/hooks/resend`). A sender that is
 not set leaves that kind of send refused; one that is set but is not an address stops the service at start.
 
-Reading RingCentral's texts and call log is off until `Ingestion__Enabled=true`; then it runs every
-`Ingestion__EveryMinutes` (5). The first read goes back three months.
+Reading RingCentral's texts and call log is off until `Ingestion__Enabled=true`, and reading the mailbox until
+`Ingestion__Mailbox=true` (with `Providers__Gmail__Mailbox`, `__ServiceAccountEmail`, `__PrivateKey`); then they run
+every `Ingestion__EveryMinutes` (5). The first read goes back three months.
 
-Commands: `callers add <name>` (prints a key once), `callers revoke <name>`, `sync texts` and `sync calls` (one read
+Commands: `callers add <name>` (prints a key once), `callers revoke <name>`, `sync texts`, `sync calls` and `sync mail` (one read
 to the present, by hand). The service applies its own migrations
 on start and runs as one replica. Logs are one JSON object per line, with the caller in scope; no log line carries a
 recipient.

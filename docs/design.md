@@ -67,8 +67,10 @@ that Resend, Gmail or RingCentral exist. Own repo, own Postgres database, one ke
   ask, ours not yet having an outcome.
 - A call is answered, voicemail or missed by the carrier's word for how it ended; a word we do not know is missed,
   and the word is kept.
-- An email seen twice (sent through Resend, then found in the mailbox) is one communication, matched on its RFC
-  Message-ID.
+- An email seen twice (sent through this service, then found in the mailbox as the team's copy) is one
+  communication. The copy is recognised by the same recipient and subject within ten minutes and is not held.
+- Mail in the mailbox is ours going out when the mailbox filed it as sent or it is from one of our sender
+  addresses; anything else came in. The first address it was to is its recipient.
 
 ## Use cases
 
@@ -87,7 +89,7 @@ that Resend, Gmail or RingCentral exist. Own repo, own Postgres database, one ke
 | Port | Filled by |
 |---|---|
 | `IEmailSender` | Resend |
-| `IMailboxReader` | Gmail (service account, read-only, the one mailbox) |
+| `IMailbox` | Gmail (service account, read-only, the one mailbox) |
 | `ITextCarrier` | RingCentral |
 | `ICallCarrier` | RingCentral |
 | `ITextLog`, `ICallLog` | RingCentral (message store, company call log) |

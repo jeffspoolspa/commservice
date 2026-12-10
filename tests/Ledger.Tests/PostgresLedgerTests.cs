@@ -290,4 +290,27 @@ public class PostgresLedgerTests
         var went = (await ledger.FindByProvider(Outbound.RingCentral, logId, default))!;
         Assert.Equal((placed.Id, Status.Answered, new CallContent(90, "Call connected", null, "+19125550111")), (went.Id, went.Status, (CallContent)went.Content));
     }
+
+    [Fact]
+    public async Task Mail_is_kept_whole_found_by_either_address_and_our_sends_to_an_address_are_found_by_time()
+    {
+        if (await Ledger() is not { } ledger) return;
+        var customer = $"{Guid.NewGuid():N}@example.com";
+        var mail = Observed.Mail(Guid.CreateVersion7(Noon), new MailSeen($"g-{Guid.NewGuid():N}", false, customer, "Pat", ["inbox@example.com"], ["sam@example.com"],
+            "Question", "<p>Hi</p>", "Hi", Noon), new HashSet<string>());
+        Assert.True(await ledger.Add(mail, default));
+        var sent = Outbound.Email(Guid.CreateVersion7(Noon), Origin($"t-{Guid.NewGuid():N}", "k1"), Purpose.Transactional, Senders, customer,
+            "Your invoice", "<p>Hi</p>", null, [], [], Noon.AddMinutes(5));
+        Assert.Null(await ledger.Begin(sent, default));
+
+        var held = (await ledger.FindByProvider(Outbound.Gmail, mail.ProviderId!, default))!;
+        Assert.Equal((Direction.Inbound, Status.Received, customer, "inbox@example.com", (EmailContent)mail.Content with { Cc = [], Bcc = [] }),
+            (held.Direction, held.Status, held.From, held.To, (EmailContent)held.Content with { Cc = [], Bcc = [] }));
+        Assert.Equal(["sam@example.com"], ((EmailContent)held.Content).Cc);
+
+        var found = await ledger.Search(new CommunicationQuery(customer, null, Channel.Email, null, null, null, null, 10), default);
+        Assert.Equal([sent.Id, mail.Id], found.Communications.Select(c => c.Id));
+        Assert.Equal(sent.Id, Assert.Single(await ledger.SentEmails(customer, Noon, Noon.AddMinutes(10), default)).Id);
+        Assert.Empty(await ledger.SentEmails(customer, Noon.AddMinutes(6), Noon.AddMinutes(10), default));
+    }
 }

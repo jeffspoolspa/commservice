@@ -46,6 +46,8 @@ builder.Services.AddSingleton<ICallCarrier, RingCentralCallCarrier>();
 builder.Services.AddSingleton<RingCentralHistory>();
 builder.Services.AddSingleton<ITextLog>(sp => sp.GetRequiredService<RingCentralHistory>());
 builder.Services.AddSingleton<ICallLog>(sp => sp.GetRequiredService<RingCentralHistory>());
+builder.Services.AddSingleton<IMailbox, GmailMailbox>();
+builder.Services.AddHttpClient(GmailMailbox.Client, client => client.Timeout = TimeSpan.FromSeconds(60));
 builder.Services.AddSingleton<ISources, PostgresSources>();
 builder.Services.AddSingleton<Ingestion>();
 builder.Services.Configure<IngestionSettings>(builder.Configuration.GetSection(IngestionSettings.Section));
@@ -66,16 +68,21 @@ await using (var db = await app.Services.GetRequiredService<IDbContextFactory<Le
 
 if (args is ["callers", .. var rest])
     return await CallerCommands.Run(app.Services, rest);
-if (args is ["sync", var what and ("texts" or "calls")])
+if (args is ["sync", var what and ("texts" or "calls" or "mail")])
 {
     // One read to the present, by hand: the first backfill, or a look at why the worker's reads fail.
     var ingestion = app.Services.GetRequiredService<Ingestion>();
-    var report = what == "texts" ? await ingestion.Texts(CancellationToken.None) : await ingestion.Calls(CancellationToken.None);
+    var report = what switch
+    {
+        "texts" => await ingestion.Texts(CancellationToken.None),
+        "calls" => await ingestion.Calls(CancellationToken.None),
+        _ => await ingestion.Mail(CancellationToken.None),
+    };
     Console.WriteLine($"{report.Source}: {report.Seen} seen, {report.Added} added, {report.Changed} changed, read through {report.ReadThrough:u}"
         + (report.Failure is null ? "" : $"; stopped: {report.Failure}"));
     return report.Failure is null ? 0 : 1;
 }
-if (args.Length > 0) { Console.Error.WriteLine("commands: callers add|revoke <name> · sync texts|calls"); return 2; }
+if (args.Length > 0) { Console.Error.WriteLine("commands: callers add|revoke <name> · sync texts|calls|mail"); return 2; }
 
 app.MapGet("/health", () => Results.Ok(new { ok = true }));
 

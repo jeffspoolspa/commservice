@@ -15,7 +15,8 @@ public sealed record SyncReport(string Source, int Seen, int Added, int Changed,
 /// One provider id is one communication, so reading a record twice changes nothing, and a text we sent ourselves is
 /// found again here and only has its delivery brought up to date.
 /// </summary>
-public sealed class Ingestion(ILedger ledger, ISources sources, ISuppressions suppressions, ITextLog texts, ICallLog calls, TimeProvider clock,
+public sealed class Ingestion(ILedger ledger, ISources sources, ISuppressions suppressions, ITextLog texts, ICallLog calls,
+    IMailbox mailbox, Domain.Senders.SenderBook senders, TimeProvider clock,
     ILogger<Ingestion> log)
 {
     public Task<SyncReport> Texts(CancellationToken ct) =>
@@ -25,6 +26,22 @@ public sealed class Ingestion(ILedger ledger, ISources sources, ISuppressions su
     public Task<SyncReport> Calls(CancellationToken ct) =>
         Sync(Source.Calls, calls.Read, seen => seen.ProviderId, seen => seen.StartedAt,
             (id, seen) => Observed.Call(id, seen), Observed.Call, ct, Placed);
+
+    /// <summary>The mailbox, inbox and sent. A message is never changed once held; the copy of an email this service
+    /// sent is passed over, because that email is already held.</summary>
+    public Task<SyncReport> Mail(CancellationToken ct)
+    {
+        var ours = new HashSet<string>(new[] { senders.Transactional?.Address, senders.Marketing?.Address, mailbox.Address }.OfType<string>());
+        return Sync(Source.Mailbox, mailbox.Read, seen => seen.ProviderId, seen => seen.At,
+            (id, seen) => Observed.Mail(id, seen, ours), (_, _) => null, ct,
+            async (seen, stop) =>
+            {
+                var mail = Observed.Mail(Guid.Empty, seen, ours);
+                if (mail.Direction != Direction.Outbound || mail.To.Length == 0) return false;
+                var sent = await ledger.SentEmails(mail.To, mail.OccurredAt - Observed.CopyWithin, mail.OccurredAt + Observed.CopyWithin, stop);
+                return sent.Any(email => Observed.IsCopyOf(email, mail));
+            }, Outbound.Gmail, countOurs: false);
+    }
 
     /// <summary>The call we placed that this log record is, brought up to date; false when it is nobody's.</summary>
     private async Task<bool> Placed(CallSeen seen, CancellationToken ct)
@@ -38,7 +55,7 @@ public sealed class Ingestion(ILedger ledger, ISources sources, ISuppressions su
     private async Task<SyncReport> Sync<TSeen>(string key, Func<Window, CancellationToken, IAsyncEnumerable<TSeen>> read,
         Func<TSeen, string> providerId, Func<TSeen, DateTimeOffset> at, Func<Guid, TSeen, Communication?> fresh,
         Func<Communication, TSeen, Communication?> changed, CancellationToken ct,
-        Func<TSeen, CancellationToken, Task<bool>>? ours = null)
+        Func<TSeen, CancellationToken, Task<bool>>? ours = null, string provider = Outbound.RingCentral, bool countOurs = true)
     {
         var source = await sources.Get(key, ct);
         var (seen, added, moved) = (0, 0, 0);
@@ -55,8 +72,8 @@ public sealed class Ingestion(ILedger ledger, ISources sources, ISuppressions su
                 foreach (var one in read_.OrderBy(at))
                 {
                     seen++;
-                    var held = await ledger.FindByProvider(Outbound.RingCentral, providerId(one), ct);
-                    if (held is null && ours is not null && await ours(one, ct)) moved++;
+                    var held = await ledger.FindByProvider(provider, providerId(one), ct);
+                    if (held is null && ours is not null && await ours(one, ct)) moved += countOurs ? 1 : 0;
                     else if (held is null)
                     {
                         // The id is of the moment it happened, so ids sort as the history does.

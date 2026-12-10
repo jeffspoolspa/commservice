@@ -15,6 +15,9 @@ public sealed record Source(string Key, TimeSpan Overlap, DateTimeOffset? ReadTh
     /// <summary>The company call log.</summary>
     public const string Calls = "ringcentral:calls";
 
+    /// <summary>The mailbox we read, inbox and sent.</summary>
+    public const string Mailbox = "gmail:mailbox";
+
     /// <summary>How far back the first read goes (Carter, 2026-12-10: three months).</summary>
     public static readonly TimeSpan Backfill = TimeSpan.FromDays(90);
 

@@ -10,19 +10,22 @@ public sealed class IngestionSettings
     /// <summary>Off unless turned on: a service with no RingCentral keys has nothing to read.</summary>
     public bool Enabled { get; set; }
 
+    /// <summary>Also read the mailbox. Off unless turned on: it needs the Gmail service account.</summary>
+    public bool Mailbox { get; set; }
+
     public int EveryMinutes { get; set; } = 5;
 }
 
-/// <summary>Reads the texts and the call log to the present, then again every few minutes. The service runs as one
+/// <summary>Reads the texts, the call log and the mailbox to the present, then again every few minutes. The service runs as one
 /// replica, so one reader. A read that fails is logged by the ingestion and tried again on the next round.</summary>
 public sealed class IngestionWorker(Ingestion ingestion, IOptions<IngestionSettings> settings, TimeProvider clock,
     ILogger<IngestionWorker> log) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stopping)
     {
-        if (!settings.Value.Enabled)
+        if (!settings.Value.Enabled && !settings.Value.Mailbox)
         {
-            log.LogInformation("ingestion is off (Ingestion:Enabled)");
+            log.LogInformation("ingestion is off (Ingestion:Enabled, Ingestion:Mailbox)");
             return;
         }
         var every = TimeSpan.FromMinutes(Math.Max(1, settings.Value.EveryMinutes));
@@ -30,8 +33,12 @@ public sealed class IngestionWorker(Ingestion ingestion, IOptions<IngestionSetti
         {
             try
             {
-                await ingestion.Texts(stopping);
-                await ingestion.Calls(stopping);
+                if (settings.Value.Enabled)
+                {
+                    await ingestion.Texts(stopping);
+                    await ingestion.Calls(stopping);
+                }
+                if (settings.Value.Mailbox) await ingestion.Mail(stopping);
             }
             catch (OperationCanceledException) when (stopping.IsCancellationRequested) { return; }
             // Anything the ingestion did not answer for itself (the database, say): wait and go round again.
