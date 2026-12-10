@@ -28,8 +28,9 @@ that Resend, Gmail or RingCentral exist. Own repo, own Postgres database, one ke
 ## Aggregates
 
 - **Communication.** Unique on (provider, provider id), so ingesting the same fact twice changes nothing. Immutable
-  once ingested. An outbound one carries a lifecycle: Requested → Sent → Delivered, or Failed. A send that failed is
-  still a communication, and the caller is given its id.
+  once ingested. An outbound one carries a lifecycle: Requested → Sent → Delivered, or Failed, or Unconfirmed (the
+  provider gave no answer we can trust; it may have gone). A send that failed is still a communication, and the
+  caller is given its id.
 - **Source** (a Line or a Mailbox). Holds its sync cursor and state. Only its own sync advances the cursor.
 - **Suppression.** Made by a STOP reply, a hard bounce, a spam complaint or an unsubscribe. A marketing unsubscribe
   never blocks a transactional send.
@@ -38,10 +39,16 @@ that Resend, Gmail or RingCentral exist. Own repo, own Postgres database, one ke
 
 - Decisions live in the domain: whether a send is allowed, what a provider's answer means, when two records are the
   same communication. The Ledger moves rows; Providers translate.
-- Every send carries an `Idempotency-Key`. The same key with the same body replays the first answer; the same key
-  with another body is refused.
+- Every send carries an `Idempotency-Key`. One key is one communication: the same key with the same body answers
+  from the record; the same key with another body is refused.
+- A repeat asks the provider again only when that cannot send twice: when the provider did not take the first
+  request (nothing was sent), or when the provider itself deduplicates on our key (the email provider does, for a
+  day). A text that may have gone is never sent again under its key.
+- What a provider's answer means is the domain's to say: 401, 403, 408 and 429 are the request not taken; any other
+  4xx is a refusal of the message; no answer, a 5xx, or a success that names no message is Unconfirmed.
 - A send to a suppressed contact point is refused before any provider is called, and the refusal is recorded.
-- A send says whether it is marketing or transactional; the scope of suppression and the Sender follow from that.
+- A send says whether it is marketing or transactional, always; it is never guessed. The scope of suppression and
+  the Sender follow from that. A purpose with no Sender configured is a send refused.
 - A refused or failed recipient is never written into an error text.
 - An email seen twice (sent through Resend, then found in the mailbox) is one communication, matched on its RFC
   Message-ID.
@@ -68,12 +75,9 @@ that Resend, Gmail or RingCentral exist. Own repo, own Postgres database, one ke
 | `ICallCarrier` | RingCentral |
 | `ILedger` | Postgres |
 
-## API (v1, shape only)
+## API
 
-- `POST /v1/texts`, `POST /v1/emails`, `POST /v1/calls`
-- `GET /v1/communications?phone=…|email=…&channel=&direction=&since=&until=&reference=&cursor=`
-- `GET /v1/communications/{id}`
-- `POST /v1/hooks/resend` (provider callbacks)
+`docs/api.md` is the API as built. Still to come: `POST /v1/calls` and `POST /v1/hooks/resend` (provider callbacks).
 
 ## Not in v1
 

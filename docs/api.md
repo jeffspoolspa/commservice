@@ -1,0 +1,91 @@
+# commsservice — the API as its callers see it
+
+Every `/v1` request names its caller with `Authorization: Bearer <key>`; without a key it is answered 401. A key is
+made once with `callers add <name>` and only its hash is kept. JSON is camelCase; enums are words (`text`, `sent`).
+
+## Sending
+
+Every send carries an `Idempotency-Key` header (at most 200 characters, the caller's own, built from its own ids).
+One key is one communication: repeating a request never sends a second message.
+
+### `POST /v1/texts`
+
+```json
+{ "to": "(912) 555-0142", "body": "See you Tuesday.", "purpose": "transactional",
+  "reason": "visit_reminder", "actor": "system", "references": [{ "kind": "visit", "id": "E-1" }] }
+```
+
+### `POST /v1/emails`
+
+```json
+{ "to": "pat@example.com", "subject": "Your invoice", "html": "<p>…</p>", "text": "…",
+  "cc": ["sam@example.com"], "purpose": "transactional", "reason": "invoice_sent",
+  "references": [{ "kind": "invoice", "id": "INV-1" }] }
+```
+
+- `purpose` is required: `transactional` or `marketing`. It picks the sender. The caller does not choose the
+  from-address, the reply-to or the team's blind copy; those belong to the sender.
+- `reason` is the caller's label for why (the log is filtered by it). `actor` is who asked; the caller's name when
+  absent. `references` are the caller's own tags: a kind (lower-case letters, digits, underscores) and an id. They are
+  stored and filtered by, never interpreted.
+- The service renders nothing. `html`, `text` and `body` go as given.
+
+### The answer to a send
+
+The answer is always the communication (the shape under Reading, without its body), whether it went or not:
+
+| Status | The communication is | What the caller does |
+|---|---|---|
+| 200 | `sent` | Nothing. |
+| 422 | `failed`: refused by us (`invalid_phone_number`, `invalid_email_address`, `sender_not_configured`) or by the provider (`provider_refused`) | Fix the cause and send under a new key. The same key answers the same failure. |
+| 503 | `failed` with `provider_not_taken`: the provider did not take the request (a key, a permission, throttling); nothing was sent | Repeat with the same key; it is sent then. |
+| 503 | `unconfirmed`: the provider gave no answer we can trust; it may have gone | An email: repeat with the same key (the provider deduplicates on it for a day). A text: the repeat answers the same and sends nothing, because the carrier does not deduplicate; send under a new key only if a second text is acceptable. |
+
+And, with nothing recorded:
+
+| Status | Code | Meaning |
+|---|---|---|
+| 400 | `idempotency_key_required` | No `Idempotency-Key`, or one over 200 characters. |
+| 400 | `invalid_request`, `invalid_reference` | The request is not a message: no body, no subject, no purpose, a cc that is not an address, a reference that is not one. |
+| 409 | `in_progress` | The first request under this key is still running. |
+| 422 | `idempotency_mismatch` | This key was already used for a different send. |
+
+`failure` is our code and never repeats the recipient. The provider's own words are kept and shown only as
+`providerDetail` on `GET /v1/communications/{id}`; they can name the recipient, so do not log them.
+
+## Reading
+
+### `GET /v1/communications/{id}`
+
+One communication whole:
+
+```json
+{ "communication": { "id": "…", "channel": "email", "direction": "outbound", "purpose": "transactional",
+    "status": "sent", "from": "…", "to": "pat@example.com", "subject": "Your invoice", "provider": "resend",
+    "providerId": "…", "failure": null, "reason": "invoice_sent", "actor": "…", "caller": "…",
+    "references": [{ "kind": "invoice", "id": "INV-1" }], "requestedAt": "…", "sentAt": "…", "deliveredAt": null },
+  "html": "<p>…</p>", "text": null, "body": null, "cc": [], "bcc": [], "replyTo": "…", "fromName": "…",
+  "providerDetail": null }
+```
+
+`body` is a text's; `html` and `text` are an email's. 404 `not_found` when there is none.
+
+### `GET /v1/communications`
+
+Communications with a contact point, or tagged with a reference, newest first, without bodies.
+
+| Parameter | |
+|---|---|
+| `phone` or `email` | The contact point, in any usual spelling; matched normalized against sender and recipient. Not both. |
+| `reference` | `kind:id`. |
+| `channel`, `direction` | `email`, `text`, `call`; `inbound`, `outbound`. |
+| `since`, `until` | Timestamps; from `since`, before `until`. |
+| `limit` | Default 50, at most 200. |
+| `cursor` | The `next` of the page before. |
+
+At least one of `phone`, `email` and `reference` is required. The answer is `{ "communications": […], "next": "…" }`;
+`next` is null on the last page.
+
+## Not yet
+
+Calls, inbound texts and mail, delivery updates, suppressions and events out: slices 2 to 4 (`docs/plan.md`).

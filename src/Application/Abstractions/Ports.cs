@@ -1,0 +1,40 @@
+using Domain.Communications;
+
+namespace Application.Abstractions;
+
+/// <summary>The email provider, as the application asks it. Filled by Providers; nothing here names the provider.</summary>
+public interface IEmailSender
+{
+    /// <param name="providerKey">The key the provider deduplicates on, so asking twice sends once.</param>
+    Task<ProviderAnswer> Send(Communication email, string providerKey, CancellationToken ct);
+}
+
+/// <summary>The text carrier. It does not deduplicate: asking twice sends twice.</summary>
+public interface ITextCarrier
+{
+    Task<ProviderAnswer> Send(Communication text, CancellationToken ct);
+}
+
+/// <summary>What to look for. A contact point is a normalized phone number or email address.</summary>
+public sealed record CommunicationQuery(
+    string? ContactPoint, Reference? Reference, Channel? Channel, Direction? Direction, DateTimeOffset? Since,
+    DateTimeOffset? Until, string? Cursor, int Limit);
+
+/// <summary>Newest first. <see cref="Next"/> is the cursor for the page after this one; null on the last page.</summary>
+public sealed record CommunicationPage(IReadOnlyList<Communication> Communications, string? Next);
+
+/// <summary>The record of every communication, kept by the Ledger.</summary>
+public interface ILedger
+{
+    /// <summary>Records a new communication and returns null; when its caller already used its key, records nothing
+    /// and returns the communication held under it.</summary>
+    Task<Communication?> Begin(Communication communication, CancellationToken ct);
+
+    /// <summary>Replaces <paramref name="was"/> with <paramref name="now"/> only if the ledger still holds it as it
+    /// was (same status, same attempt). False means another request moved it first.</summary>
+    Task<bool> Swap(Communication was, Communication now, CancellationToken ct);
+
+    Task<Communication?> Find(Guid id, CancellationToken ct);
+
+    Task<CommunicationPage> Search(CommunicationQuery query, CancellationToken ct);
+}

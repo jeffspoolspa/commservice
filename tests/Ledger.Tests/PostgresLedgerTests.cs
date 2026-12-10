@@ -1,0 +1,183 @@
+using Application.Abstractions;
+using Domain.Communications;
+using Domain.Contacts;
+using Domain.Senders;
+using Microsoft.EntityFrameworkCore;
+
+namespace Ledger.Tests;
+
+/// <summary>The ledger on a real Postgres. Runs when COMMS_TEST_DATABASE names one (a scratch database: the tests
+/// migrate it and write to it); without it every test here returns at once.</summary>
+public class PostgresLedgerTests
+{
+    private static readonly string? Connection = Environment.GetEnvironmentVariable("COMMS_TEST_DATABASE");
+    private static readonly DateTimeOffset Noon = new(2026, 12, 10, 12, 0, 0, TimeSpan.Zero);
+    private static readonly SenderBook Senders = new(
+        new EmailSender("billing@example.com", "The Family", "billing@example.com", ["billing@example.com"]), null, "+19125550100");
+
+    private sealed class Factory(string connection) : IDbContextFactory<LedgerDb>
+    {
+        public LedgerDb CreateDbContext() => new(new DbContextOptionsBuilder<LedgerDb>()
+            .UseNpgsql(connection, npgsql => npgsql.MigrationsHistoryTable(LedgerDb.MigrationsTable, LedgerDb.Schema)).Options);
+    }
+
+    private static async Task<PostgresLedger?> Ledger()
+    {
+        if (string.IsNullOrWhiteSpace(Connection)) return null;
+        var factory = new Factory(Connection);
+        await using var db = factory.CreateDbContext();
+        await db.Database.MigrateAsync();
+        return new PostgresLedger(factory);
+    }
+
+    /// <summary>Each test its own caller, so runs never meet.</summary>
+    private static Origin Origin(string caller, string key, string hash = "h") => new(caller, key, hash, "tester", "test");
+
+    private static Communication Text(string caller, string key, DateTimeOffset at, string to = "9125550142", params Reference[] references) =>
+        Outbound.Text(Guid.CreateVersion7(at), Origin(caller, key), Purpose.Transactional, Senders, to, "See you Tuesday.", references, at);
+
+    [Fact]
+    public async Task A_communication_is_kept_whole_and_read_back_the_same()
+    {
+        if (await Ledger() is not { } ledger) return;
+        var caller = $"t-{Guid.NewGuid():N}";
+        var email = Outbound.Email(Guid.CreateVersion7(Noon), Origin(caller, "k1"), Purpose.Transactional, Senders, "Pat@Example.com",
+            "Your invoice", "<p>Hi</p>", "Hi", [EmailAddress.Parse("sam@example.com").Value],
+            [Reference.Of("invoice", "INV-1").Value, Reference.Of("account", "A-1").Value], Noon);
+
+        Assert.Null(await ledger.Begin(email, default));
+        var read = (await ledger.Find(email.Id, default))!;
+
+        Assert.Equal((email.Id, Channel.Email, Direction.Outbound, Purpose.Transactional, Status.Requested, "billing@example.com", "pat@example.com"),
+            (read.Id, read.Channel, read.Direction, read.Purpose, read.Status, read.From, read.To));
+        var content = (EmailContent)read.Content;
+        Assert.Equal(("Your invoice", "<p>Hi</p>", "Hi", "billing@example.com", "The Family"),
+            (content.Subject, content.Html, content.Text, content.ReplyTo, content.FromName));
+        Assert.Equal(["sam@example.com"], content.Cc);
+        Assert.Equal(["billing@example.com"], content.Bcc);
+        Assert.Equal(["account:A-1", "invoice:INV-1"], read.References.Select(r => r.ToString()));
+        Assert.Equal(email.Origin, read.Origin);
+        Assert.Equal((email.RequestedAt, email.AttemptedAt), (read.RequestedAt, read.AttemptedAt));
+        Assert.Null(await ledger.Find(Guid.NewGuid(), default));
+    }
+
+    [Fact]
+    public async Task The_second_begin_under_a_key_records_nothing_and_returns_the_first()
+    {
+        if (await Ledger() is not { } ledger) return;
+        var caller = $"t-{Guid.NewGuid():N}";
+        var first = Text(caller, "k1", Noon);
+        var twin = Text(caller, "k1", Noon.AddSeconds(1));
+
+        Assert.Null(await ledger.Begin(first, default));
+        Assert.Equal(first.Id, (await ledger.Begin(twin, default))!.Id);
+        Assert.Null(await ledger.Find(twin.Id, default));
+        // Another caller's same key is its own.
+        Assert.Null(await ledger.Begin(Text($"{caller}-b", "k1", Noon), default));
+    }
+
+    [Fact]
+    public async Task Two_begins_at_once_under_one_key_record_one()
+    {
+        if (await Ledger() is not { } ledger) return;
+        var caller = $"t-{Guid.NewGuid():N}";
+        var held = await Task.WhenAll(Enumerable.Range(0, 8).Select(i => ledger.Begin(Text(caller, "k1", Noon.AddSeconds(i)), default)));
+        Assert.Single(held, h => h is null);
+        Assert.Single(held.Where(h => h is not null).Select(h => h!.Id).Distinct());
+    }
+
+    [Fact]
+    public async Task A_swap_moves_only_a_record_still_as_the_mover_saw_it()
+    {
+        if (await Ledger() is not { } ledger) return;
+        var requested = Text($"t-{Guid.NewGuid():N}", "k1", Noon);
+        await ledger.Begin(requested, default);
+        var sent = requested.Settled(new ProviderAnswer(ProviderOutcome.Accepted, $"rc-{Guid.NewGuid():N}"), Noon.AddSeconds(2));
+
+        Assert.True(await ledger.Swap(requested, sent, default));
+        Assert.False(await ledger.Swap(requested, requested.Settled(new ProviderAnswer(ProviderOutcome.Refused), Noon), default));
+
+        var read = (await ledger.Find(requested.Id, default))!;
+        Assert.Equal((Status.Sent, sent.ProviderId, sent.SentAt), (read.Status, read.ProviderId, read.SentAt));
+    }
+
+    [Fact]
+    public async Task A_failure_keeps_its_code_and_the_providers_words_and_a_restart_clears_them()
+    {
+        if (await Ledger() is not { } ledger) return;
+        var requested = Text($"t-{Guid.NewGuid():N}", "k1", Noon);
+        await ledger.Begin(requested, default);
+        var failed = requested.Settled(new ProviderAnswer(ProviderOutcome.NotTaken, null, "ringcentral 429: slow down"), Noon);
+        await ledger.Swap(requested, failed, default);
+
+        var read = (await ledger.Find(requested.Id, default))!;
+        Assert.Equal(new Failure(Failure.ProviderNotTaken, "ringcentral 429: slow down"), read.Failure);
+
+        var restarted = read.Restarted(Noon.AddMinutes(1));
+        Assert.True(await ledger.Swap(read, restarted, default));
+        // The same restart from the stale copy loses.
+        Assert.False(await ledger.Swap(read, restarted, default));
+        var again = (await ledger.Find(requested.Id, default))!;
+        Assert.Equal((Status.Requested, Noon.AddMinutes(1)), (again.Status, again.AttemptedAt));
+        Assert.Null(again.Failure);
+    }
+
+    [Fact]
+    public async Task The_same_provider_id_is_one_communication()
+    {
+        if (await Ledger() is not { } ledger) return;
+        var caller = $"t-{Guid.NewGuid():N}";
+        var (one, two) = (Text(caller, "k1", Noon), Text(caller, "k2", Noon));
+        await ledger.Begin(one, default);
+        await ledger.Begin(two, default);
+        var answer = new ProviderAnswer(ProviderOutcome.Accepted, $"rc-{Guid.NewGuid():N}");
+
+        Assert.True(await ledger.Swap(one, one.Settled(answer, Noon), default));
+        await Assert.ThrowsAnyAsync<Exception>(() => ledger.Swap(two, two.Settled(answer, Noon), default));
+    }
+
+    [Fact]
+    public async Task Search_finds_by_contact_point_and_reference_newest_first_in_pages()
+    {
+        if (await Ledger() is not { } ledger) return;
+        var caller = $"t-{Guid.NewGuid():N}";
+        // A number of this run's own, so earlier runs' rows are not in the way.
+        var number = $"912{Random.Shared.Next(200, 999)}{Random.Shared.Next(1000, 9999)}";
+        var to = PhoneNumber.Parse(number).Value.Value;
+        var visit = Reference.Of("visit", $"E-{Guid.NewGuid():N}").Value;
+        // Five to the number; the middle three share one moment, so only arrival order separates them.
+        DateTimeOffset[] times = [Noon, Noon.AddMinutes(1), Noon.AddMinutes(1), Noon.AddMinutes(1), Noon.AddMinutes(2)];
+        var texts = new List<Communication>();
+        for (var i = 0; i < times.Length; i++)
+        {
+            var text = i == 4 ? Text(caller, $"k{i}", times[i], number, visit) : Text(caller, $"k{i}", times[i], number);
+            texts.Add(text);
+            await ledger.Begin(text, default);
+        }
+        await ledger.Begin(Text(caller, "other", Noon, "9125550199", visit), default);
+
+        CommunicationQuery byNumber = new(to, null, null, null, null, null, null, 2);
+        var first = await ledger.Search(byNumber, default);
+        var second = await ledger.Search(byNumber with { Cursor = first.Next }, default);
+        var third = await ledger.Search(byNumber with { Cursor = second.Next }, default);
+
+        Guid[] paged = [.. first.Communications.Concat(second.Communications).Concat(third.Communications).Select(c => c.Id)];
+        Assert.Equal([texts[4].Id, texts[3].Id, texts[2].Id, texts[1].Id, texts[0].Id], paged);
+        Assert.NotNull(first.Next);
+        Assert.NotNull(second.Next);
+        Assert.Null(third.Next);
+
+        var byVisit = await ledger.Search(new(null, visit, null, null, null, null, null, 50), default);
+        Assert.Equal(2, byVisit.Communications.Count);
+        var both = await ledger.Search(new(to, visit, null, null, null, null, null, 50), default);
+        Assert.Equal(texts[4].Id, Assert.Single(both.Communications).Id);
+        Assert.Equal("visit", Assert.Single(both.Communications[0].References).Kind);
+
+        Assert.Empty((await ledger.Search(byNumber with { Channel = Channel.Email }, default)).Communications);
+        Assert.Empty((await ledger.Search(byNumber with { Direction = Direction.Inbound }, default)).Communications);
+        Assert.Equal(4, (await ledger.Search(byNumber with { Since = Noon.AddMinutes(1), Limit = 50 }, default)).Communications.Count);
+        Assert.Single((await ledger.Search(byNumber with { Until = Noon.AddMinutes(1), Limit = 50 }, default)).Communications);
+        // A cursor we did not make starts from the top.
+        Assert.Equal(2, (await ledger.Search(byNumber with { Cursor = "nonsense" }, default)).Communications.Count);
+    }
+}

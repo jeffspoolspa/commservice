@@ -1,0 +1,66 @@
+using Domain.Communications;
+using SharedKernel;
+
+namespace Service.Endpoints;
+
+/// <summary>A refusal the caller can act on, as data.</summary>
+public sealed record Refusal(string Code, string Message);
+
+public sealed record ReferenceView(string Kind, string Id);
+
+/// <summary>A communication as callers see it, without its body. <see cref="Failure"/> is our code for why it did not
+/// go; it never repeats the recipient.</summary>
+public record CommunicationView(
+    Guid Id, Channel Channel, Direction Direction, Purpose Purpose, Status Status, string From, string To,
+    string? Subject, string Provider, string? ProviderId, string? Failure, string? Reason, string Actor, string Caller,
+    IReadOnlyList<ReferenceView> References, DateTimeOffset RequestedAt, DateTimeOffset? SentAt,
+    DateTimeOffset? DeliveredAt)
+{
+    public static CommunicationView Of(Communication c) => new(
+        c.Id, c.Channel, c.Direction, c.Purpose, c.Status, c.From, c.To, (c.Content as EmailContent)?.Subject,
+        c.Provider, c.ProviderId, c.Failure?.Code, c.Origin.Reason, c.Origin.Actor, c.Origin.Caller,
+        [.. c.References.Select(r => new ReferenceView(r.Kind, r.Id))], c.RequestedAt, c.SentAt, c.DeliveredAt);
+}
+
+/// <summary>One communication whole: what was sent, and the provider's own words when it did not go.</summary>
+public sealed record CommunicationRead(
+    CommunicationView Communication, string? Html, string? Text, string? Body, IReadOnlyList<string> Cc,
+    IReadOnlyList<string> Bcc, string? ReplyTo, string? FromName, string? ProviderDetail)
+{
+    public static CommunicationRead Of(Communication c)
+    {
+        var email = c.Content as EmailContent;
+        return new(CommunicationView.Of(c), email?.Html, email?.Text, (c.Content as TextContent)?.Body,
+            email?.Cc ?? [], email?.Bcc ?? [], email?.ReplyTo, email?.FromName, c.Failure?.Detail);
+    }
+}
+
+public sealed record PageView(IReadOnlyList<CommunicationView> Communications, string? Next);
+
+public static class Answers
+{
+    public static IResult Refused(Error error) => Results.Json(new Refusal(error.Code, error.Description), statusCode: error.Type switch
+    {
+        ErrorType.NotFound => 404,
+        ErrorType.Conflict => error.Code == "idempotency_mismatch" ? 422 : 409,
+        ErrorType.Problem or ErrorType.Validation => 400,
+        _ => 502,
+    });
+
+    /// <summary>The answer to a send is always the communication. 200 when it went. 422 when it was refused, by us
+    /// or by the provider. 503 when a repeat under the same key is the next move: the provider did not take it, or
+    /// gave no answer we can trust (for a text that may have gone, the repeat answers the same and sends nothing).</summary>
+    public static IResult OfSend(Result<Communication> result)
+    {
+        if (result.IsFailure) return Refused(result.Error);
+        var sent = result.Value;
+        return Results.Json(CommunicationView.Of(sent), statusCode: sent.Status switch
+        {
+            Status.Sent or Status.Delivered => 200,
+            Status.Failed when sent.Failure?.Code != Failure.ProviderNotTaken => 422,
+            _ => 503,
+        });
+    }
+
+    public static string Key(HttpContext http) => http.Request.Headers["Idempotency-Key"].ToString();
+}
