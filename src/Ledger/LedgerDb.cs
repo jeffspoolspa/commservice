@@ -65,6 +65,7 @@ public sealed class LedgerDb(DbContextOptions<LedgerDb> options) : DbContext(opt
             e.Property(c => c.DurationSeconds).HasColumnName("duration_seconds");
             e.Property(c => c.CallResult).HasColumnName("call_result");
             e.Property(c => c.RecordingId).HasColumnName("recording_id");
+            e.Property(c => c.RingFirst).HasColumnName("ring_first");
             e.Property(c => c.OccurredAt).HasColumnName("occurred_at");
             e.Property(c => c.AttemptedAt).HasColumnName("attempted_at");
             e.Property(c => c.SentAt).HasColumnName("sent_at");
@@ -155,6 +156,7 @@ public sealed class CommunicationRow
     public int? DurationSeconds { get; set; }
     public string? CallResult { get; set; }
     public string? RecordingId { get; set; }
+    public string? RingFirst { get; set; }
     public DateTimeOffset OccurredAt { get; set; }
     public DateTimeOffset AttemptedAt { get; set; }
     public DateTimeOffset? SentAt { get; set; }

@@ -19,7 +19,7 @@ public class SenderTests
         Reason: "visit_reminder", References: [new("visit", "E-1")]);
     private static readonly SendEmail Invoice = new("Pat@Example.com", "Your invoice", "<p>Hi</p>", Purpose.Transactional);
 
-    public SenderTests() => _sender = new Sender(_ledger, _suppressions, _provider, _provider, Book.Senders, _clock, NullLogger<Sender>.Instance);
+    public SenderTests() => _sender = new Sender(_ledger, _suppressions, _provider, _provider, _provider, Book.Senders, _clock, NullLogger<Sender>.Instance);
 
     [Fact]
     public async Task A_text_is_recorded_sent_and_answered_as_the_communication()
@@ -242,12 +242,61 @@ public class SenderTests
         _suppressions.Held.Add(new("pat@example.com", Domain.Suppressions.Scope.Marketing, Domain.Suppressions.Causes.Unsubscribe, Noon));
 
         // Senders that include a marketing one.
-        var sender = new Sender(_ledger, _suppressions, _provider, _provider, Book.Plain, _clock, NullLogger<Sender>.Instance);
+        var sender = new Sender(_ledger, _suppressions, _provider, _provider, _provider, Book.Plain, _clock, NullLogger<Sender>.Instance);
         var invoice = (await sender.Email("billing-app", "k1", Invoice, default)).Value;
         var news = (await sender.Email("billing-app", "k2", Invoice with { Purpose = Purpose.Marketing }, default)).Value;
 
         Assert.Equal(Status.Sent, invoice.Status);
         Assert.Equal((Status.Failed, Failure.Suppressed), (news.Status, news.Failure!.Code));
         Assert.Single(_provider.Asked);
+    }
+
+    [Fact]
+    public async Task A_call_is_placed_by_ringing_the_staff_phone_and_showing_our_line()
+    {
+        var placed = (await _sender.Call("billing-app", "c1", new PlaceCall("912-555-0142", Purpose.Transactional, Reason: "callback"), default)).Value;
+        var again = (await _sender.Call("billing-app", "c1", new PlaceCall("912-555-0142", Purpose.Transactional, Reason: "callback"), default)).Value;
+
+        Assert.Equal((Channel.Call, Direction.Outbound, Status.Sent, "+19125550100", "+19125550142"),
+            (placed.Channel, placed.Direction, placed.Status, placed.From, placed.To));
+        Assert.Equal(new CallContent(0, null, null, "+19125550111"), placed.Content);
+        Assert.Equal(placed, again);
+        Assert.Single(_provider.Asked);     // the repeat rings nobody
+    }
+
+    [Fact]
+    public async Task The_caller_may_name_the_phone_to_ring_and_one_that_is_not_a_number_is_refused()
+    {
+        var named = (await _sender.Call("billing-app", "c1", new PlaceCall("9125550142", Purpose.Transactional, Ring: "(912) 555-0199"), default)).Value;
+        var bad = (await _sender.Call("billing-app", "c2", new PlaceCall("9125550142", Purpose.Transactional, Ring: "front desk"), default)).Value;
+
+        Assert.Equal("+19125550199", ((CallContent)named.Content).Ring);
+        Assert.Equal((Status.Failed, Failure.InvalidPhone), (bad.Status, bad.Failure!.Code));
+        Assert.Single(_provider.Asked);
+    }
+
+    [Fact]
+    public async Task A_call_that_may_have_rung_is_never_placed_again_under_its_key()
+    {
+        _provider.Answer = _ => new ProviderAnswer(ProviderOutcome.Unanswered, null, "timeout");
+        var first = (await _sender.Call("billing-app", "c1", new PlaceCall("9125550142", Purpose.Transactional), default)).Value;
+        _provider.Answer = _ => new ProviderAnswer(ProviderOutcome.Accepted, "ringout:1");
+        var again = (await _sender.Call("billing-app", "c1", new PlaceCall("9125550142", Purpose.Transactional), default)).Value;
+
+        Assert.Equal((Status.Unconfirmed, Status.Unconfirmed), (first.Status, again.Status));
+        Assert.Single(_provider.Asked);
+    }
+
+    [Fact]
+    public async Task A_call_to_a_suppressed_number_is_refused_and_a_call_needs_a_purpose()
+    {
+        _suppressions.Held.Add(new("+19125550142", Domain.Suppressions.Scope.All, Domain.Suppressions.Causes.StopReply, Noon));
+
+        var refused = (await _sender.Call("billing-app", "c1", new PlaceCall("9125550142", Purpose.Transactional), default)).Value;
+        var noPurpose = await _sender.Call("billing-app", "c2", new PlaceCall("9125550143", null), default);
+
+        Assert.Equal(Failure.Suppressed, refused.Failure!.Code);
+        Assert.True(noPurpose.IsFailure);
+        Assert.Empty(_provider.Asked);
     }
 }

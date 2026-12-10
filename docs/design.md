@@ -62,6 +62,9 @@ that Resend, Gmail or RingCentral exist. Own repo, own Postgres database, one ke
 - A text we sent is found again in the carrier's history by its provider id and only moves forward (sent, then
   delivered or not); who asked for it and why stay. A text of ours younger than two minutes is left for the next
   read, so it is never taken for one nobody asked for.
+- A call we placed and the call the log then shows are one communication. The carrier's id for the request is not
+  the log's id for the call, so they are matched: outbound, to the same number, started within ten minutes of the
+  ask, ours not yet having an outcome.
 - A call is answered, voicemail or missed by the carrier's word for how it ended; a word we do not know is missed,
   and the word is kept.
 - An email seen twice (sent through Resend, then found in the mailbox) is one communication, matched on its RFC

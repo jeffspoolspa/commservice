@@ -66,6 +66,17 @@ public sealed class PostgresLedger(IDbContextFactory<LedgerDb> dbs) : ILedger
         return moved == 1;
     }
 
+    public async Task<IReadOnlyList<Communication>> PlacedCalls(string to, DateTimeOffset since, CancellationToken ct)
+    {
+        await using var db = await dbs.CreateDbContextAsync(ct);
+        var from = since.ToUniversalTime();
+        var rows = await db.Communications.AsNoTracking().Include(c => c.References)
+            .Where(c => c.Channel == Channel.Call && c.Direction == Direction.Outbound && c.Status == Status.Sent &&
+                        c.Caller != null && c.ToAddress == to && c.OccurredAt >= from)
+            .OrderBy(c => c.OccurredAt).ThenBy(c => c.Seq).ToListAsync(ct);
+        return [.. rows.Select(Rows.ToDomain)];
+    }
+
     public async Task<Communication?> Find(Guid id, CancellationToken ct)
     {
         await using var db = await dbs.CreateDbContextAsync(ct);
@@ -125,7 +136,7 @@ internal static class Rows
             Provider = c.Provider, ProviderId = c.ProviderId, FailureCode = c.Failure?.Code,
             ProviderDetail = c.Failure?.Detail, Caller = c.Origin?.Caller, IdempotencyKey = c.Origin?.Key,
             BodyHash = c.Origin?.BodyHash, Actor = c.Origin?.Actor, Reason = c.Origin?.Reason,
-            DurationSeconds = call?.DurationSeconds, CallResult = call?.Result, RecordingId = call?.RecordingId,
+            DurationSeconds = call?.DurationSeconds, CallResult = call?.Result, RecordingId = call?.RecordingId, RingFirst = call?.Ring,
             OccurredAt = Micros(c.OccurredAt), AttemptedAt = Micros(c.AttemptedAt),
             SentAt = c.SentAt, DeliveredAt = c.DeliveredAt,
             References = [.. c.References.Select(r => new ReferenceRow { CommunicationId = c.Id, Kind = r.Kind, RefId = r.Id })],
@@ -139,7 +150,7 @@ internal static class Rows
         Content = row.Channel switch
         {
             Channel.Email => new EmailContent(row.Subject ?? "", row.BodyHtml ?? "", row.BodyText, row.Cc, row.Bcc, row.ReplyTo, row.FromName),
-            Channel.Call => new CallContent(row.DurationSeconds ?? 0, row.CallResult, row.RecordingId),
+            Channel.Call => new CallContent(row.DurationSeconds ?? 0, row.CallResult, row.RecordingId, row.RingFirst),
             _ => new TextContent(row.BodyText ?? ""),
         },
         Status = row.Status, Provider = row.Provider, ProviderId = row.ProviderId,

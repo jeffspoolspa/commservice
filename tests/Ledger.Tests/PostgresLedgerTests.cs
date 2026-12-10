@@ -266,4 +266,28 @@ public class PostgresLedgerTests
         Assert.Empty(await suppressions.Active(point, default));
         Assert.True(await suppressions.Add(all, default));
     }
+
+    [Fact]
+    public async Task A_placed_call_is_kept_with_the_phone_rung_first_and_found_while_it_has_no_outcome()
+    {
+        if (await Ledger() is not { } ledger) return;
+        var caller = $"t-{Guid.NewGuid():N}";
+        var to = $"+1912{Random.Shared.Next(2000000, 9999999)}";
+        var book = Senders with { RingFirst = "+19125550111" };
+        var placed = Outbound.Call(Guid.CreateVersion7(Noon), Origin(caller, "c1"), Purpose.Transactional, book, to, null, [], Noon);
+        Assert.Null(await ledger.Begin(placed, default));
+        Assert.Empty(await ledger.PlacedCalls(to, Noon.AddMinutes(-10), default));     // still only requested
+
+        var ringing = placed.Settled(new ProviderAnswer(ProviderOutcome.Accepted, $"ringout:{Guid.NewGuid():N}"), Noon);
+        Assert.True(await ledger.Swap(placed, ringing, default));
+        var found = Assert.Single(await ledger.PlacedCalls(to, Noon.AddMinutes(-10), default));
+        Assert.Equal((placed.Id, new CallContent(0, null, null, "+19125550111")), (found.Id, (CallContent)found.Content));
+        Assert.Empty(await ledger.PlacedCalls(to, Noon.AddMinutes(1), default));
+
+        var logId = $"L-{Guid.NewGuid():N}";
+        Assert.True(await ledger.Swap(found, Observed.Placed(found, new CallSeen(logId, Direction.Outbound, "+19125550100", to, Noon.AddMinutes(1), 90, "Call connected")), default));
+        Assert.Empty(await ledger.PlacedCalls(to, Noon.AddMinutes(-10), default));
+        var went = (await ledger.FindByProvider(Outbound.RingCentral, logId, default))!;
+        Assert.Equal((placed.Id, Status.Answered, new CallContent(90, "Call connected", null, "+19125550111")), (went.Id, went.Status, (CallContent)went.Content));
+    }
 }

@@ -17,6 +17,13 @@ public interface ITextCarrier
     Task<ProviderAnswer> Send(Communication text, CancellationToken ct);
 }
 
+/// <summary>The carrier, asked to place a call: it rings the staff phone, then connects the customer. It does not
+/// deduplicate: asking twice rings twice.</summary>
+public interface ICallCarrier
+{
+    Task<ProviderAnswer> Place(Communication call, CancellationToken ct);
+}
+
 /// <summary>The carrier's own record of the texts on our line, sent and received.</summary>
 public interface ITextLog
 {
@@ -75,6 +82,10 @@ public interface ILedger
     Task<bool> Add(Communication seen, CancellationToken ct);
 
     Task<Communication?> FindByProvider(string provider, string providerId, CancellationToken ct);
+
+    /// <summary>Calls we placed to this number since <paramref name="since"/> that nothing has yet said the outcome
+    /// of, oldest first.</summary>
+    Task<IReadOnlyList<Communication>> PlacedCalls(string to, DateTimeOffset since, CancellationToken ct);
 
     Task<Communication?> Find(Guid id, CancellationToken ct);
 

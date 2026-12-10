@@ -50,8 +50,9 @@ public sealed record EmailContent(
 
 public sealed record TextContent(string Body) : Content;
 
-/// <summary>A call: how long it lasted, the carrier's own word for how it ended, and its recording when there is one.</summary>
-public sealed record CallContent(int DurationSeconds, string? Result, string? RecordingId) : Content;
+/// <summary>A call: how long it lasted, the carrier's own word for how it ended, and its recording when there is
+/// one. <see cref="Ring"/> is the staff phone rung first, for a call we placed.</summary>
+public sealed record CallContent(int DurationSeconds, string? Result, string? RecordingId, string? Ring = null) : Content;
 
 /// <summary>Who asked for a send and under which key. The key makes a repeated request one communication.</summary>
 public sealed record Origin(string Caller, string Key, string BodyHash, string Actor, string? Reason);
@@ -185,6 +186,31 @@ public static class Outbound
         };
         return address.IsFailure ? Refused(start, Failure.InvalidEmail)
             : sender is null ? Refused(start, Failure.SenderNotConfigured)
+            : start;
+    }
+
+    /// <summary>
+    /// A call we place: the carrier rings the staff phone first, then connects the customer, who sees our line.
+    /// Sent means the carrier is ringing; how the call went (answered, missed) comes from the call log afterwards.
+    /// </summary>
+    public static Communication Call(Guid id, Origin origin, Purpose purpose, SenderBook senders, string? to,
+        string? ring, IReadOnlyList<Reference> references, DateTimeOffset now)
+    {
+        var number = PhoneNumber.Parse(to);
+        // The caller's own choice of phone, else the default; a choice that is not a number is not replaced by the default.
+        var first = string.IsNullOrWhiteSpace(ring) ? Result.Success<string?>(senders.RingFirst)
+            : PhoneNumber.Parse(ring) is { IsSuccess: true } named ? Result.Success<string?>(named.Value.Value)
+            : Result.Failure<string?>(PhoneNumber.Parse(ring).Error);
+        var start = new Communication
+        {
+            Id = id, Channel = Channel.Call, Direction = Direction.Outbound, Purpose = purpose,
+            From = senders.TextLine ?? "", To = number.IsSuccess ? number.Value.Value : (to ?? "").Trim(),
+            Content = new CallContent(0, null, null, first.IsSuccess ? first.Value : null),
+            Status = Status.Requested, Provider = RingCentral, Origin = origin, References = references,
+            OccurredAt = now, AttemptedAt = now,
+        };
+        return number.IsFailure || first.IsFailure ? Refused(start, Failure.InvalidPhone)
+            : senders.TextLine is null || first.Value is null ? Refused(start, Failure.SenderNotConfigured)
             : start;
     }
 

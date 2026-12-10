@@ -42,6 +42,7 @@ builder.Services.AddSingleton<ILedger, PostgresLedger>();
 builder.Services.AddSingleton<IEmailSender, ResendEmailSender>();
 builder.Services.AddSingleton<RingCentralSession>();
 builder.Services.AddSingleton<ITextCarrier, RingCentralTextCarrier>();
+builder.Services.AddSingleton<ICallCarrier, RingCentralCallCarrier>();
 builder.Services.AddSingleton<RingCentralHistory>();
 builder.Services.AddSingleton<ITextLog>(sp => sp.GetRequiredService<RingCentralHistory>());
 builder.Services.AddSingleton<ICallLog>(sp => sp.GetRequiredService<RingCentralHistory>());

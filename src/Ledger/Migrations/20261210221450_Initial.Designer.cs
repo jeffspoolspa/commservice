@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Ledger.Migrations
 {
     [DbContext(typeof(LedgerDb))]
-    [Migration("20261210220623_Initial")]
+    [Migration("20261210221450_Initial")]
     partial class Initial
     {
         /// <inheritdoc />
@@ -176,6 +176,10 @@ namespace Ledger.Migrations
                     b.Property<string>("ReplyTo")
                         .HasColumnType("text")
                         .HasColumnName("reply_to");
+
+                    b.Property<string>("RingFirst")
+                        .HasColumnType("text")
+                        .HasColumnName("ring_first");
 
                     b.Property<DateTimeOffset?>("SentAt")
                         .HasColumnType("timestamp with time zone")

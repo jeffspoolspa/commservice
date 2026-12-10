@@ -17,6 +17,7 @@ Secrets are never in the repo: locally `dotnet user-secrets --project src/Servic
 (`ConnectionStrings__Ledger`, `Providers__Resend__ApiKey`, `Providers__RingCentral__ClientId`,
 `Providers__RingCentral__ClientSecret`, `Providers__RingCentral__Jwt`, and who we send as: `Senders__Transactional__Address`,
 `__Name`, `__ReplyTo`, `__Bcc__0`, the same under `Senders__Marketing__`, and `Senders__TextLine`;
+`Senders__RingFirst` for the staff phone a placed call rings first;
 `Providers__Resend__WebhookSecret` for Resend's callbacks on `/v1/hooks/resend`). A sender that is
 not set leaves that kind of send refused; one that is set but is not an address stops the service at start.
 
