@@ -8,11 +8,15 @@ using Domain.Sources;
 
 namespace Providers;
 
-/// <summary>RingCentral's own records, read a page at a time: the texts of the line's user (the message store) and
-/// the company call log. Translates its words into ours and decides nothing.</summary>
-public sealed class RingCentralHistory(IHttpClientFactory clients, RingCentralSession session, TimeProvider clock)
-    : ITextLog, ICallLog
+/// <summary>RingCentral's own records, read a page at a time: the texts of every extension of the company (each
+/// one's message store) and the company call log. Translates its words into ours and decides nothing.</summary>
+public sealed class RingCentralHistory(IHttpClientFactory clients, RingCentralSession session, TimeProvider clock,
+    Microsoft.Extensions.Logging.ILogger<RingCentralHistory>? log = null) : ITextLog, ICallLog
 {
+    /// <summary>The signed-in user's own extension, as RingCentral spells it.</summary>
+    private const string Own = "~";
+    private (string[] Ids, DateTimeOffset Until)? _extensions;
+
     private const int PerPage = 100;
 
     /// <summary>How many times one page is asked for again after RingCentral says to slow down.</summary>
@@ -20,8 +24,57 @@ public sealed class RingCentralHistory(IHttpClientFactory clients, RingCentralSe
 
     public async IAsyncEnumerable<TextSeen> Read(Window window, [EnumeratorCancellation] CancellationToken ct)
     {
-        await foreach (var record in Pages($"/restapi/v1.0/account/~/extension/~/message-store?messageType=SMS&availability=Alive{Range(window)}", ct))
-            if (Text(record) is { } seen) yield return seen;
+        foreach (var extension in await Extensions(ct))
+        {
+            var records = Pages($"/restapi/v1.0/account/~/extension/{extension}/message-store?messageType=SMS&availability=Alive{Range(window)}", ct)
+                .GetAsyncEnumerator(ct);
+            try
+            {
+                while (true)
+                {
+                    try { if (!await records.MoveNextAsync()) break; }
+                    // An extension that keeps no messages we may read (a menu, a queue, a limited one) is passed by.
+                    // Our own is never passed by: if that cannot be read, the read fails.
+                    catch (Refused refused) when (extension != Own && refused.Status is 403 or 404)
+                    {
+                        Log(log, $"texts of extension {extension} cannot be read ({refused.Status}); passed by");
+                        break;
+                    }
+                    if (Text(records.Current) is { } seen) yield return seen;
+                }
+            }
+            finally { await records.DisposeAsync(); }
+        }
+    }
+
+    /// <summary>Every enabled extension of the company, asked for at most every ten minutes. When the list itself
+    /// is refused, the signed-in user's own extension alone: what could be read before can still be read.</summary>
+    private async Task<string[]> Extensions(CancellationToken ct)
+    {
+        if (_extensions is { } known && known.Until > clock.GetUtcNow()) return known.Ids;
+        var ids = new List<string>();
+        try
+        {
+            await foreach (var record in Pages("/restapi/v1.0/account/~/extension?status=Enabled", ct))
+                if (Word(record, "id") is { } id && id.All(char.IsAsciiDigit)) ids.Add(id);
+        }
+        catch (Refused refused) when (refused.Status is 403 or 404)
+        {
+            Log(log, $"the list of extensions cannot be read ({refused.Status}); reading the signed-in user's texts only");
+            ids.Clear();
+        }
+        if (ids.Count == 0) ids.Add(Own);
+        _extensions = ([.. ids], clock.GetUtcNow().AddMinutes(10));
+        return _extensions.Value.Ids;
+    }
+
+    private static void Log(Microsoft.Extensions.Logging.ILogger? log, string message) =>
+        Microsoft.Extensions.Logging.LoggerExtensions.LogWarning(log ?? Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, "{Message}", message);
+
+    /// <summary>RingCentral said no. The message names the path, never what RingCentral wrote.</summary>
+    private sealed class Refused(int status, string path) : InvalidOperationException($"ringcentral {status} reading {path}")
+    {
+        public int Status => status;
     }
 
     async IAsyncEnumerable<CallSeen> ICallLog.Read(Window window, [EnumeratorCancellation] CancellationToken ct)
@@ -99,7 +152,7 @@ public sealed class RingCentralHistory(IHttpClientFactory clients, RingCentralSe
                 continue;
             }
             // The path names no customer; RingCentral's body can, so it is not repeated.
-            throw new InvalidOperationException($"ringcentral {status} reading {pathAndQuery.Split('?')[0]}");
+            throw new Refused(status, pathAndQuery.Split('?')[0]);
         }
     }
 
