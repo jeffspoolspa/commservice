@@ -88,6 +88,29 @@ public class GmailMailboxTests
         Assert.All(wire.Sent.Skip(1), sent => Assert.Equal(HttpMethod.Get, sent.Request.Method));     // it only ever reads
     }
 
+    [Theory]
+    [InlineData(404, """{"error":{"code":404,"status":"NOT_FOUND","message":"Requested entity was not found."}}""")]
+    [InlineData(400, """{"error":{"code":400,"status":"FAILED_PRECONDITION","message":"Precondition check failed."}}""")]
+    public async Task A_message_gmail_lists_but_will_not_hand_over_is_passed_by(int status, string answer)
+    {
+        var wire = new Wire((request, _) => request.RequestUri!.Host == "token.test" ? Wire.Json(200, """{"access_token":"tok"}""")
+            : request.RequestUri.AbsolutePath.EndsWith("/messages") ? Wire.Json(200, """{"messages":[{"id":"m-1"},{"id":"m-2"},{"id":"m-3"}]}""")
+            : request.RequestUri.AbsolutePath.EndsWith("/m-2") ? Wire.Json(status, answer)
+            : Wire.Json(200, Message(request.RequestUri.AbsolutePath.Split('/')[^1])));
+
+        Assert.Equal(["m-1", "m-3"], (await All(Mailbox(wire).Read(Day, default))).Select(m => m.ProviderId));
+    }
+
+    [Fact]
+    public async Task Any_other_refusal_of_a_message_stops_the_read_with_gmails_one_word_reason()
+    {
+        var wire = new Wire((request, _) => request.RequestUri!.Host == "token.test" ? Wire.Json(200, """{"access_token":"tok"}""")
+            : request.RequestUri.AbsolutePath.EndsWith("/messages") ? Wire.Json(200, """{"messages":[{"id":"m-1"}]}""")
+            : Wire.Json(400, """{"error":{"code":400,"status":"INVALID_ARGUMENT","message":"bad id for pat@example.com"}}"""));
+        var failed = await Assert.ThrowsAsync<InvalidOperationException>(() => All(Mailbox(wire).Read(Day, default)));
+        Assert.Equal("gmail 400 INVALID_ARGUMENT reading a message", failed.Message);
+    }
+
     [Fact]
     public async Task A_sign_in_google_refuses_stops_the_read_and_says_why()
     {

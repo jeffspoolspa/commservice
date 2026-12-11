@@ -34,13 +34,15 @@ public sealed class GmailMailbox(IHttpClientFactory clients, IOptionsMonitor<Pro
         string? page = null;
         do
         {
-            using var list = await Get($"{root}?q={query}&maxResults=100{(page is null ? "" : $"&pageToken={Uri.EscapeDataString(page)}")}", "messages", ct);
+            using var list = (await Get($"{root}?q={query}&maxResults=100{(page is null ? "" : $"&pageToken={Uri.EscapeDataString(page)}")}", "messages", ct))!;
             if (list.RootElement.TryGetProperty("messages", out var ids) && ids.ValueKind == JsonValueKind.Array)
                 foreach (var entry in ids.EnumerateArray())
                 {
                     if (Word(entry, "id") is not { } id) continue;
-                    using var message = await Get($"{root}/{Uri.EscapeDataString(id)}?format=full", "a message", ct);
-                    if (Message(message.RootElement) is { } seen) yield return seen;
+                    // A message Gmail lists but will not hand over (gone since the list, or one it holds in a state
+                    // it refuses to serve) is passed by: one such message must not stop the mailbox being read.
+                    using var message = await Get($"{root}/{Uri.EscapeDataString(id)}?format=full", "a message", ct, passable: true);
+                    if (message is not null && Message(message.RootElement) is { } seen) yield return seen;
                 }
             page = Word(list.RootElement, "nextPageToken");
         } while (page is not null);
@@ -107,7 +109,19 @@ public sealed class GmailMailbox(IHttpClientFactory clients, IOptionsMonitor<Pro
             if (MailAddress.TryCreate(piece.Trim(), out var person)) yield return person;
     }
 
-    private async Task<JsonDocument> Get(string url, string what, CancellationToken ct)
+    private static string? Reason(string body)
+    {
+        try
+        {
+            using var answer = JsonDocument.Parse(body);
+            return answer.RootElement.ValueKind == JsonValueKind.Object && answer.RootElement.TryGetProperty("error", out var error)
+                && error.ValueKind == JsonValueKind.Object && Word(error, "status") is { Length: > 0 and <= 40 } word
+                && word.All(c => c is (>= 'A' and <= 'Z') or '_') ? word : null;
+        }
+        catch (JsonException) { return null; }
+    }
+
+    private async Task<JsonDocument?> Get(string url, string what, CancellationToken ct, bool passable = false)
     {
         for (var attempt = 1; ; attempt++)
         {
@@ -124,8 +138,10 @@ public sealed class GmailMailbox(IHttpClientFactory clients, IOptionsMonitor<Pro
                 await Task.Delay(wait < TimeSpan.FromMinutes(2) ? wait : TimeSpan.FromMinutes(2), clock, ct);
                 continue;
             }
-            // Gmail's own words can quote a message; they are not repeated.
-            throw new InvalidOperationException($"gmail {status} reading {what}");
+            // Gmail's own words can quote a message; they are not repeated. Its one-word reason (NOT_FOUND) is.
+            var reason = Reason(await response.Content.ReadAsStringAsync(ct));
+            if (passable && (status == 404 || (status == 400 && reason == "FAILED_PRECONDITION"))) return null;
+            throw new InvalidOperationException($"gmail {status}{(reason is null ? "" : $" {reason}")} reading {what}");
         }
     }
 
