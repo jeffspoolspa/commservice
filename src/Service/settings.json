@@ -11,7 +11,7 @@
       "ReplyTo": "jpsbilling@jeffspoolspa.com",
       "Bcc": [ "jpsbilling@jeffspoolspa.com" ]
     },
-    "Marketing": { "Address": "", "Name": "", "ReplyTo": "jpsbilling@jeffspoolspa.com", "Bcc": [] },
+    "Marketing": { "Address": "quotes@jeffspoolspasales.com", "Name": "Jeff's Pool & Spa Service | Perfect Pools", "ReplyTo": "quotes@jeffspoolspasales.com", "Bcc": [] },
     "TextLine": "+19125540636",
     "RingFirst": ""
   },
@@ -21,14 +21,14 @@
   "Digest": {
     "//": "What each call's transcript is read for. After changing Topics, Us or Model, raise Version by one and every call is read again.",
     "Enabled": true,
-    "Version": 1,
+    "Version": 2,
     "Us": "Jeff's Pool & Spa Service",
     "Topics": [
       "new_customer", "quote_or_estimate", "scheduling", "weekly_service", "repair", "equipment", "water_chemistry",
       "opening_or_closing", "billing_or_payment", "complaint", "cancellation", "parts_or_retail", "vendor_or_supplier",
-      "employment", "wrong_number_or_spam"
+      "delivery", "service_not_offered", "sales_solicitation", "internal_or_transfer", "employment", "wrong_number_or_spam"
     ],
-    "Model": "gpt-5-mini",
+    "Model": "gpt-5.4-mini",
     "Effort": "low",
     "PerRound": 20,
     "Together": 4,

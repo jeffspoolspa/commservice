@@ -21,12 +21,13 @@ public sealed class OpenAiDigester(IHttpClientFactory clients, IOptionsMonitor<P
         var (settings, how) = (options.CurrentValue.OpenAI, reading.CurrentValue);
         if (string.IsNullOrWhiteSpace(settings.ApiKey)) return Digested.Stopped("reader_not_configured");
 
+        var labels = Labels(transcript);
         var topics = how.Topics.Where(t => !string.IsNullOrWhiteSpace(t)).Select(t => t.Trim()).Distinct().ToArray();
         var ask = new JsonObject
         {
             ["model"] = how.Model,
             ["messages"] = new JsonArray(
-                new JsonObject { ["role"] = "system", ["content"] = Instructions(how.Us, direction, topics) },
+                new JsonObject { ["role"] = "system", ["content"] = Instructions(how.Us, direction, topics, labels) },
                 new JsonObject { ["role"] = "user", ["content"] = transcript.Length > LongestTranscript ? transcript[..LongestTranscript] : transcript }),
             ["response_format"] = new JsonObject
             {
@@ -62,6 +63,8 @@ public sealed class OpenAiDigester(IHttpClientFactory clients, IOptionsMonitor<P
             var root = read.RootElement;
             var speakers = root.GetProperty("speakers").EnumerateArray()
                 .Select(s => new SpeakerRead(Label(Word(s, "speaker") ?? "?"), One<Side>(Word(s, "side"), Side.Unknown), Blank(Word(s, "name")))).ToList();
+            // A speaker the reader passed over is still a speaker: its side is not known.
+            speakers.AddRange(labels.Except(speakers.Select(s => s.Speaker)).Select(label => new SpeakerRead(label, Side.Unknown, null)));
             var summary = (Word(root, "summary") ?? "").Trim();
             if (summary.Length == 0) return Digested.Refused("reader answered nothing");
             return Digested.Made(new Digest(summary,
@@ -75,19 +78,26 @@ public sealed class OpenAiDigester(IHttpClientFactory clients, IOptionsMonitor<P
         }
     }
 
-    private static string Instructions(string us, Direction direction, string[] topics)
+    /// <summary>The speaker labels of a transcript, in the order they first speak.</summary>
+    private static List<string> Labels(string transcript) =>
+        [.. transcript.Split("\n\n").Select(turn => turn.StartsWith("Speaker ", StringComparison.Ordinal) && turn.IndexOf(": ", StringComparison.Ordinal) is > 8 and <= 40 and var colon
+            ? turn[8..colon] : null).OfType<string>().Distinct()];
+
+    private static string Instructions(string us, Direction direction, string[] topics, List<string> labels)
     {
         var we = string.IsNullOrWhiteSpace(us) ? "the business" : us.Trim();
-        var rang = direction == Direction.Inbound
-            ? $"Someone outside rang {we}." : $"Someone at {we} rang out to someone outside.";
+        // The carrier's direction is of one leg of the call and is sometimes the wrong way round.
+        var rang = (direction == Direction.Inbound
+            ? $"The phone system has it as a call in to {we}" : $"The phone system has it as a call out from {we}")
+            + ", which is sometimes the wrong way round: where the transcript shows who rang whom, go by the transcript.";
         return $"""
             You read the transcript of one recorded phone call of {we}. {rang}
             Each paragraph is one turn, labelled by a machine that told the voices apart: "Speaker A: ...". The labels are not names.
             A long call comes in parts and the labels start afresh in each: "A (part 2)" need not be the voice of "A (part 1)".
             Answer only from what the transcript says.
             - summary: two or three plain sentences on what the call was about and how it ended.
-            - topics: {(topics.Length == 0 ? "a few short topic words." : "those of the allowed topics that fit; \"other\" when none does.")}
-            - speakers: every speaker label of the transcript, once each, written without the word "Speaker" exactly as it stands (for example "A" or "B (part 2)"). side is "us" for a person of {we}, "customer" for the other party whoever they are, "automated" for a menu, a hold message, a voicemail greeting or any recorded announcement, "unknown" when the call does not tell. name is the person's name only when it is said in the call, otherwise null.
+            - topics: {(topics.Length == 0 ? "a few short topic words." : "the one to three allowed topics that fit best; \"other\" only when none fits, and then alone.")}
+            - speakers: every speaker label of the transcript, once each, none left out, written without the word "Speaker" exactly as it stands{(labels.Count == 0 ? "" : $" (they are: {string.Join(", ", labels.Select(l => $"\"{l}\""))})")}. side is "us" for a person of {we}, "customer" for the other party whoever they are, "automated" for a menu, a hold message, a voicemail greeting or any recorded announcement, "unknown" when the call does not tell. name is the person's name only when it is said in the call, otherwise null.
             - reached: what the one who rang got: "person" when they talked with a live person, "voicemail" when they got a voicemail box, "menu" when they got no further than a menu or hold, "nobody" otherwise.
             - follow_up: true when someone promised, or plainly needs, a further action after the call. follow_up_note says it in one sentence, otherwise null.
             """;

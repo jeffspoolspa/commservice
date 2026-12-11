@@ -114,7 +114,8 @@ public class DigestingTests
         using var sent = JsonDocument.Parse(body);
         Assert.Equal(("reader-1", "low"), (sent.RootElement.GetProperty("model").GetString(), sent.RootElement.GetProperty("reasoning_effort").GetString()));
         var system = sent.RootElement.GetProperty("messages")[0].GetProperty("content").GetString()!;
-        Assert.Contains("Someone outside rang Acme Pools.", system);
+        Assert.Contains("a call in to Acme Pools", system);
+        Assert.Contains("(they are: \"A\")", system);
         Assert.Equal("Speaker A: Hi.", sent.RootElement.GetProperty("messages")[1].GetProperty("content").GetString());
         var schema = sent.RootElement.GetProperty("response_format").GetProperty("json_schema");
         Assert.True(schema.GetProperty("strict").GetBoolean());
@@ -132,6 +133,18 @@ public class DigestingTests
         var wire = new Wire((_, _) => Wire.Json(status, "{\"error\":{\"message\":\"heard: my card number is 4111\",\"code\":\"" + code + "\"}}"));
         var digested = await OpenAi(wire).Digest(Direction.Outbound, "Speaker A: Hi.", default);
         Assert.Equal((null, $"reader {status} {code}", standing), (digested.Digest, digested.Failure, digested.Standing));
+    }
+
+    [Fact]
+    public async Task A_speaker_the_reader_passes_over_is_kept_with_its_side_unknown()
+    {
+        var wire = new Wire((_, _) => Wire.Json(200, Answer("""
+            {"summary":"A chat.","topics":["other"],"speakers":[{"speaker":"A","side":"us","name":null}],"reached":"person","follow_up":false,"follow_up_note":null}
+            """)));
+
+        var digested = await OpenAi(wire).Digest(Direction.Inbound, "Speaker A: Hi.\n\nSpeaker B (part 2): Hello: there.\n\nSpeaker A: Bye.", default);
+
+        Assert.Equal([new SpeakerRead("A", Side.Us, null), new SpeakerRead("B (part 2)", Side.Unknown, null)], digested.Digest!.Speakers);
     }
 
     [Fact]

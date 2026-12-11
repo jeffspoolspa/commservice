@@ -67,7 +67,7 @@ public sealed class DigestOptions
     /// <summary>The topics a call may be given. "other" is always allowed. Empty: the reader names topics freely.</summary>
     public string[] Topics { get; set; } = [];
 
-    public string Model { get; set; } = "gpt-5-mini";
+    public string Model { get; set; } = "gpt-5.4-mini";
 
     /// <summary>How hard the reader thinks ("minimal", "low", "medium", "high"). Empty: not said, for a model that takes no such word.</summary>
     public string Effort { get; set; } = "low";
