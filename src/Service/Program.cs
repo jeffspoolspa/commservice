@@ -89,6 +89,7 @@ app.MapGet("/health", () => Results.Ok(new { ok = true }));
 var v1 = app.MapGroup("/v1").AddEndpointFilter<RequireCaller>();
 CommunicationEndpoints.Map(v1);
 CommunicationEndpoints.MapHooks(app);
+AdminEndpoints.Map(app, builder.Configuration.GetSection(AdminSettings.Section).Get<AdminSettings>() ?? new AdminSettings());
 
 await app.RunAsync();
 return 0;

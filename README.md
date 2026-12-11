@@ -25,6 +25,8 @@ Reading RingCentral's texts and call log is off until `Ingestion__Enabled=true`,
 `Ingestion__Mailbox=true` (with `Providers__Gmail__Mailbox`, `__ServiceAccountEmail`, `__PrivateKey`); then they run
 every `Ingestion__EveryMinutes` (5). The first read goes back three months.
 
+Caller keys are issued and revoked over `/admin/callers` with `Admin__Key` (see `docs/api.md`), or by command.
+
 Commands: `callers add <name>` (prints a key once), `callers revoke <name>`, `sync texts`, `sync calls` and `sync mail` (one read
 to the present, by hand). The service applies its own migrations
 on start and runs as one replica. Logs are one JSON object per line, with the caller in scope; no log line carries a
