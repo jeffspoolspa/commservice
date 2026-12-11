@@ -13,6 +13,15 @@ public sealed class ProviderOptions
     public ResendOptions Resend { get; set; } = new();
     public RingCentralOptions RingCentral { get; set; } = new();
     public GmailOptions Gmail { get; set; } = new();
+    public OpenAiOptions OpenAI { get; set; } = new();
+}
+
+/// <summary>Who transcribes call recordings. Without a key nothing is transcribed.</summary>
+public sealed class OpenAiOptions
+{
+    public string? ApiKey { get; set; }
+    public string BaseUrl { get; set; } = "https://api.openai.com";
+    public string Model { get; set; } = "gpt-4o-transcribe-diarize";
 }
 
 /// <summary>The mailbox we read, through a Google service account the Workspace admin has allowed to read mail

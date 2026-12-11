@@ -315,6 +315,37 @@ namespace Ledger.Migrations
                     b.ToTable("suppressions", "comms");
                 });
 
+            modelBuilder.Entity("Ledger.TranscriptRow", b =>
+                {
+                    b.Property<Guid>("CommunicationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("communication_id");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempts");
+
+                    b.Property<string>("Failure")
+                        .HasColumnType("text")
+                        .HasColumnName("failure");
+
+                    b.Property<string>("Model")
+                        .HasColumnType("text")
+                        .HasColumnName("model");
+
+                    b.Property<string>("Text")
+                        .HasColumnType("text")
+                        .HasColumnName("text");
+
+                    b.Property<DateTimeOffset?>("TranscribedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("transcribed_at");
+
+                    b.HasKey("CommunicationId");
+
+                    b.ToTable("transcripts", "comms");
+                });
+
             modelBuilder.Entity("Ledger.ReferenceRow", b =>
                 {
                     b.HasOne("Ledger.CommunicationRow", null)

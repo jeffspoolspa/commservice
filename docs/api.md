@@ -100,6 +100,16 @@ What nobody asked this service to send (mail read from the mailbox, a text that 
 `purpose`, `reason`, `actor` and `caller`. A party that is not a phone number is shown as the carrier gave it; an
 extension is `ext:101`.
 
+A call that was recorded has a `recordingId`, and once it has been transcribed its `transcript`: what was said, one
+paragraph per turn, each beginning `Speaker A:` or `Speaker B:` (the transcriber tells the voices apart; it does not
+know who they are). `transcript` is null until then, and stays null for a call that was not recorded.
+
+### `GET /v1/communications/{id}/recording`
+
+The carrier's recording of a call, as audio (`audio/mpeg`). It is fetched from the carrier when asked for; nothing
+is kept here. 404 `no_recording` when the call was not recorded or the carrier no longer has it; 502 when the
+carrier did not give it.
+
 ### `GET /v1/communications`
 
 Communications with a contact point, or tagged with a reference, newest first, without bodies.

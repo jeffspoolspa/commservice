@@ -39,7 +39,7 @@ public sealed record SourceView(string Key, DateTimeOffset? ReadThrough, DateTim
 /// <summary>One communication whole: what was sent, and the provider's own words when it did not go.</summary>
 public sealed record CommunicationRead(
     CommunicationView Communication, string? Html, string? Text, string? Body, IReadOnlyList<string> Cc,
-    IReadOnlyList<string> Bcc, string? ReplyTo, string? FromName, string? ProviderDetail)
+    IReadOnlyList<string> Bcc, string? ReplyTo, string? FromName, string? ProviderDetail, string? Transcript = null)
 {
     public static CommunicationRead Of(Communication c)
     {

@@ -103,3 +103,35 @@ public interface ILedger
 
     Task<CommunicationPage> Search(CommunicationQuery query, CancellationToken ct);
 }
+
+/// <summary>The carrier's recording of a call. Null when it no longer has it.</summary>
+public interface ICallRecordings
+{
+    Task<byte[]?> Fetch(string recordingId, CancellationToken ct);
+}
+
+/// <summary>What the transcriber made of a recording. <see cref="Text"/> is the transcript; otherwise
+/// <see cref="Failure"/> says why not, and <see cref="Standing"/> is true when the reason is not this recording's
+/// (no key, told to slow down, the transcriber is down): nothing more is tried this round.</summary>
+public sealed record Heard(string? Text, string? Model, string? Failure, bool Standing)
+{
+    public static Heard Said(string text, string model) => new(text, model, null, false);
+    public static Heard Refused(string failure) => new(null, null, failure, false);
+    public static Heard Stopped(string failure) => new(null, null, failure, true);
+}
+
+public interface ITranscriber
+{
+    Task<Heard> Hear(byte[] recording, CancellationToken ct);
+}
+
+/// <summary>A call's transcript as held: its text, or why there is none yet and how often it was tried.</summary>
+public sealed record TranscriptHeld(Guid Communication, string? Text, string? Model, DateTimeOffset? At, string? Failure, int Attempts);
+
+public interface ITranscripts
+{
+    /// <summary>Recorded calls with no transcript that have not been given up on, newest first.</summary>
+    Task<IReadOnlyList<(Guid Communication, string RecordingId)>> Waiting(int limit, int tries, CancellationToken ct);
+    Task<TranscriptHeld?> Find(Guid communication, CancellationToken ct);
+    Task Save(TranscriptHeld transcript, CancellationToken ct);
+}

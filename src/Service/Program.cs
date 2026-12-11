@@ -57,6 +57,14 @@ builder.Services.AddSingleton<ISources, PostgresSources>();
 builder.Services.AddSingleton<Ingestion>();
 builder.Services.Configure<IngestionSettings>(builder.Configuration.GetSection(IngestionSettings.Section));
 builder.Services.AddHostedService<IngestionWorker>();
+builder.Services.AddSingleton<ITranscripts, PostgresTranscripts>();
+builder.Services.AddSingleton<ICallRecordings, RingCentralRecordings>();
+builder.Services.AddSingleton<ITranscriber, OpenAiTranscriber>();
+// A long recording takes minutes to transcribe.
+builder.Services.AddHttpClient(OpenAiTranscriber.Client, client => client.Timeout = TimeSpan.FromMinutes(10));
+builder.Services.AddSingleton<Application.Transcribing.Transcription>();
+builder.Services.Configure<TranscriptionSettings>(builder.Configuration.GetSection(TranscriptionSettings.Section));
+builder.Services.AddHostedService<TranscriptionWorker>();
 builder.Services.AddSingleton<ISuppressions, PostgresSuppressions>();
 builder.Services.AddSingleton<Application.Suppressing.SuppressionBook>();
 builder.Services.AddSingleton<Application.Callbacks.EmailReports>();
