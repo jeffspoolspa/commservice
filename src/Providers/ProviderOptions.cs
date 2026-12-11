@@ -54,3 +54,21 @@ public sealed class RingCentralOptions
     public string? Jwt { get; set; }
     public string Server { get; set; } = "https://platform.ringcentral.com";
 }
+
+/// <summary>How the transcripts of calls are read (section <c>Digest</c>). Nothing here is a secret: the reader's
+/// key is <see cref="OpenAiOptions.ApiKey"/>.</summary>
+public sealed class DigestOptions
+{
+    public const string Section = "Digest";
+
+    /// <summary>The business whose calls these are, as the reader should know it. Its people are "us".</summary>
+    public string Us { get; set; } = "";
+
+    /// <summary>The topics a call may be given. "other" is always allowed. Empty: the reader names topics freely.</summary>
+    public string[] Topics { get; set; } = [];
+
+    public string Model { get; set; } = "gpt-5-mini";
+
+    /// <summary>How hard the reader thinks ("minimal", "low", "medium", "high"). Empty: not said, for a model that takes no such word.</summary>
+    public string Effort { get; set; } = "low";
+}

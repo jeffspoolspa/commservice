@@ -57,7 +57,7 @@ public sealed class Transcription(ITranscripts transcripts, ICallRecordings reco
 
         if (heard.Text is not null)
         {
-            await transcripts.Save(held with { Text = heard.Text, Model = heard.Model, At = clock.GetUtcNow(), Failure = null, Attempts = held.Attempts + 1 }, ct);
+            await transcripts.Save(held with { Text = heard.Text, Model = heard.Model, At = clock.GetUtcNow(), Failure = null, Attempts = held.Attempts + 1, Turns = heard.Turns }, ct);
             return (true, null);
         }
         // A recording that is gone or too large will not change: it is not tried again.

@@ -24,16 +24,24 @@ public sealed class OpenAiTranscriber(IHttpClientFactory clients, IOptionsMonito
         var pieces = Mp3.Pieces(recording, LongestPiece) ?? [recording];
         var spoken = new List<Spoken>();
         var whole = new List<string>();
+        var before = 0d;
         for (var piece = 0; piece < pieces.Count; piece++)
         {
             var (said, text, refusal) = await Piece(pieces[piece], settings, ct);
             if (refusal is not null) return refusal;
             // The voices are told apart afresh in each piece: speaker A of one is not known to be A of the next.
-            spoken.AddRange(pieces.Count == 1 ? said : said.Select(s => s with { Speaker = $"{s.Speaker ?? "?"} (part {piece + 1})" }));
+            // Its times count from the piece's own start, so what played before it is added.
+            var (part, earlier) = (piece + 1, before);
+            spoken.AddRange(pieces.Count == 1 ? said : said.Select(s => s with
+            {
+                Speaker = $"{s.Speaker ?? "?"} (part {part})", Start = s.Start + earlier, End = s.End + earlier,
+            }));
             if (!string.IsNullOrWhiteSpace(text)) whole.Add(text.Trim());
+            if (pieces.Count > 1) before += Mp3.Seconds(pieces[piece].Span);
         }
-        var transcript = Transcript.Of(spoken, string.Join(' ', whole));
-        return transcript.Length == 0 ? Heard.Refused("nothing_heard") : Heard.Said(transcript, settings.Model);
+        var turns = Transcript.Turns(spoken);
+        var transcript = Transcript.Text(turns, string.Join(' ', whole));
+        return transcript.Length == 0 ? Heard.Refused("nothing_heard") : Heard.Said(transcript, settings.Model, turns);
     }
 
     private async Task<(List<Spoken> Spoken, string? Text, Heard? Refusal)> Piece(ReadOnlyMemory<byte> recording, OpenAiOptions settings, CancellationToken ct)
@@ -62,7 +70,7 @@ public sealed class OpenAiTranscriber(IHttpClientFactory clients, IOptionsMonito
             var root = answer.RootElement;
             var spoken = root.TryGetProperty("segments", out var segments) && segments.ValueKind == JsonValueKind.Array
                 ? segments.EnumerateArray().Where(s => s.ValueKind == JsonValueKind.Object)
-                    .Select(s => new Spoken(Word(s, "speaker"), Word(s, "text") ?? "")).ToList()
+                    .Select(s => new Spoken(Word(s, "speaker"), Word(s, "text") ?? "", Number(s, "start"), Number(s, "end"))).ToList()
                 : [];
             return (spoken, Word(root, "text"), null);
         }
@@ -81,6 +89,10 @@ public sealed class OpenAiTranscriber(IHttpClientFactory clients, IOptionsMonito
         }
         catch (JsonException) { return ""; }
     }
+
+    private static double? Number(JsonElement record, string name) =>
+        record.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var number)
+            ? Math.Round(number, 2) : null;
 
     private static string? Word(JsonElement record, string name) =>
         record.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;

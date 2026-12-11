@@ -50,12 +50,12 @@ public static class CommunicationEndpoints
         });
 
         v1.MapGet("/communications/{id:guid}", async (Guid id, CommunicationReads reads,
-            Application.Abstractions.ITranscripts transcripts, CancellationToken ct) =>
+            Application.Abstractions.ITranscripts transcripts, Application.Abstractions.IDigests digests, CancellationToken ct) =>
         {
             var found = await reads.One(id, ct);
             if (found.IsFailure) return Answers.Refused(found.Error);
-            var transcript = found.Value.Channel == Channel.Call ? await transcripts.Find(id, ct) : null;
-            return Results.Json(CommunicationRead.Of(found.Value) with { Transcript = transcript?.Text, TranscriptFailure = transcript?.Text is null ? transcript?.Failure : null });
+            if (found.Value.Channel != Channel.Call) return Results.Json(CommunicationRead.Of(found.Value));
+            return Results.Json(CommunicationRead.Of(found.Value, await transcripts.Find(id, ct), await digests.Find(id, ct)));
         });
 
         // The carrier's recording of a call, as it holds it. Nothing is kept here: it is fetched when asked for.

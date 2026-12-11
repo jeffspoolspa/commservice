@@ -44,8 +44,24 @@ public static class Mp3
         return pieces;
     }
 
+    /// <summary>How long a recording (or a piece of one) plays, by its frames. Zero when it has none.</summary>
+    public static double Seconds(ReadOnlySpan<byte> recording)
+    {
+        var at = 0;
+        if (recording.Length > 10 && recording[0] == 'I' && recording[1] == 'D' && recording[2] == '3')
+            at = 10 + ((recording[6] & 0x7F) << 21 | (recording[7] & 0x7F) << 14 | (recording[8] & 0x7F) << 7 | (recording[9] & 0x7F));
+        var seconds = 0d;
+        while (at + 4 <= recording.Length)
+        {
+            if (Frame(recording, at) is not var (length, duration) || at + length > recording.Length) { at++; continue; }
+            at += length;
+            seconds += duration;
+        }
+        return seconds;
+    }
+
     /// <summary>The length in bytes and in seconds of the layer III frame whose header is here, if one is.</summary>
-    private static (int Length, double Seconds)? Frame(byte[] bytes, int at)
+    private static (int Length, double Seconds)? Frame(ReadOnlySpan<byte> bytes, int at)
     {
         if (bytes[at] != 0xFF || (bytes[at + 1] & 0xE0) != 0xE0) return null;
         var version = (bytes[at + 1] >> 3) & 3;      // 3: MPEG 1, 2: MPEG 2, 0: MPEG 2.5

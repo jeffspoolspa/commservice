@@ -107,6 +107,41 @@ over fifteen minutes is transcribed in pieces, and the voices are told apart afr
 `Speaker A (part 1):`, and A of one part is not known to be A of the next. When a recording could not be transcribed,
 `transcriptFailure` says why in a word or two (`recording_gone`, `transcriber 400 …`).
 
+With the transcript come `turns`, the same turns as data, and `transcriptModel` and `transcribedAt`:
+
+```json
+"turns": [
+  { "speaker": "A", "side": "us", "name": "Sam", "text": "Thanks for calling.", "start": 0.0, "end": 2.4 },
+  { "speaker": "B", "side": "customer", "name": null, "text": "Hi, my pump is loud.", "start": 2.6, "end": 5.1 }
+]
+```
+
+`speaker` is the transcriber's label, as in `transcript` without the word "Speaker". `start` and `end` are seconds
+into the recording. `side` and `name` are null until the call has been digested.
+
+Once a transcript has been read, the call has a `digest`:
+
+```json
+"digest": {
+  "summary": "The customer's pump is loud. Sam booked a visit for Friday.",
+  "topics": ["repair", "scheduling"],
+  "speakers": [ { "speaker": "A", "side": "us", "name": "Sam" }, { "speaker": "B", "side": "customer", "name": null } ],
+  "reached": "person",
+  "followUp": true,
+  "followUpNote": "Visit on Friday.",
+  "model": "…", "at": "2026-12-11T20:00:00Z"
+}
+```
+
+- `side` is `us`, `customer` (the other party, whoever they are), `automated` (a menu, a hold message, a voicemail
+  greeting) or `unknown`. `name` is given only when it was said in the call.
+- `reached` is what the one who rang got: `person`, `voicemail`, `menu` or `nobody`. The carrier cannot tell a call
+  that was answered from one that reached the other side's voicemail; this can.
+- `topics` come from the service's own list, plus `other`.
+
+A digest is a model's reading of the transcript, not a record: treat it as a good guess. It is null until made, and
+`digestFailure` says why in a word or two when it could not be.
+
 ### `GET /v1/communications/{id}/recording`
 
 The carrier's recording of a call, as audio (`audio/mpeg`). It is fetched from the carrier when asked for; nothing

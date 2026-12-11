@@ -31,7 +31,13 @@ every `Ingestion__EveryMinutes` (5). The first read goes back three months.
 Recorded calls are transcribed, newest first, once `Transcription.Enabled` is true in `settings.json` and
 `Providers__OpenAI__ApiKey` is set: each recording is fetched from RingCentral and sent to OpenAI, and the text is
 kept with the call. A recording over fifteen minutes is sent in pieces; several recordings are worked on at once
-(`Transcription.Together`).
+(`Transcription.Together`). The turns are kept with their times in the recording.
+
+Each transcript is then read by a general model (`Digest` in `settings.json`, same key): a short summary, topics
+from the list there, whose side each speaker is on (us, customer, automated) with a name when one was said, what
+the one who rang reached (a person, voicemail, a menu), and whether something is owed after the call. The digest is
+kept apart from the transcript; after changing the topics or the model, raise `Digest.Version` and every call is
+read again, without any recording being transcribed again.
 
 Caller keys are issued and revoked over `/admin/callers` with `Admin__Key` (see `docs/api.md`), or by command.
 

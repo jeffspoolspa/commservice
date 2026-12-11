@@ -313,4 +313,34 @@ public class PostgresLedgerTests
         Assert.Equal(sent.Id, Assert.Single(await ledger.SentEmails(customer, Noon, Noon.AddMinutes(10), default)).Id);
         Assert.Empty(await ledger.SentEmails(customer, Noon.AddMinutes(6), Noon.AddMinutes(10), default));
     }
+
+    [Fact]
+    public async Task A_call_waits_for_its_digest_once_it_has_a_transcript_and_both_are_read_back_whole()
+    {
+        if (await Ledger() is not { } ledger) return;
+        var factory = new Factory(Connection!);
+        var (transcripts, digests) = (new PostgresTranscripts(factory), new PostgresDigests(factory));
+        // Far in the future, so this call is the newest waiting whatever else the database holds.
+        var at = DateTimeOffset.UtcNow.AddYears(50);
+        var call = Observed.Call(Guid.CreateVersion7(at), new CallSeen($"d-{Guid.NewGuid():N}", Direction.Inbound, "+19125550142", "+19125550100", at, 60, "Accepted", "rec-1"))!;
+        await ledger.Add(call, default);
+        const int version = 987_654;
+
+        Assert.DoesNotContain(await digests.Waiting(5, 3, version, default), w => w.Communication == call.Id);
+
+        List<Turn> turns = [new("A", "Hi.", 0, 1.5), new("B (part 2)", "Hello.", null, null)];
+        await transcripts.Save(new TranscriptHeld(call.Id, "Speaker A: Hi.", "m", Noon, null, 1, turns), default);
+        Assert.Equal(turns, (await transcripts.Find(call.Id, default))!.Turns);
+        Assert.Equal((call.Id, Direction.Inbound, "Speaker A: Hi."), (await digests.Waiting(1, 3, version, default)).Single());
+
+        var digest = new Digest("About a pump.", ["repair"], [new("A", Side.Us, "Sam"), new("B (part 2)", Side.Customer, null)], Reached.Voicemail, true, "Ring back.");
+        await digests.Save(new DigestHeld(call.Id, digest, "r", version, Noon, null, 1), default);
+
+        var held = (await digests.Find(call.Id, default))!;
+        Assert.Equal((digest.Summary, digest.Reached, digest.FollowUpNote, version), (held.Digest!.Summary, held.Digest.Reached, held.Digest.FollowUpNote, held.Version));
+        Assert.Equal(digest.Speakers, held.Digest.Speakers);
+        Assert.DoesNotContain(await digests.Waiting(5, 3, version, default), w => w.Communication == call.Id);
+        // Another version: it waits again.
+        Assert.Contains(await digests.Waiting(5, 3, version + 1, default), w => w.Communication == call.Id);
+    }
 }

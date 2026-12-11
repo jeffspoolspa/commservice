@@ -113,9 +113,9 @@ public interface ICallRecordings
 /// <summary>What the transcriber made of a recording. <see cref="Text"/> is the transcript; otherwise
 /// <see cref="Failure"/> says why not, and <see cref="Standing"/> is true when the reason is not this recording's
 /// (no key, told to slow down, the transcriber is down): nothing more is tried this round.</summary>
-public sealed record Heard(string? Text, string? Model, string? Failure, bool Standing)
+public sealed record Heard(string? Text, string? Model, string? Failure, bool Standing, IReadOnlyList<Turn>? Turns = null)
 {
-    public static Heard Said(string text, string model) => new(text, model, null, false);
+    public static Heard Said(string text, string model, IReadOnlyList<Turn>? turns = null) => new(text, model, null, false, turns);
     public static Heard Refused(string failure) => new(null, null, failure, false);
     public static Heard Stopped(string failure) => new(null, null, failure, true);
 }
@@ -126,7 +126,8 @@ public interface ITranscriber
 }
 
 /// <summary>A call's transcript as held: its text, or why there is none yet and how often it was tried.</summary>
-public sealed record TranscriptHeld(Guid Communication, string? Text, string? Model, DateTimeOffset? At, string? Failure, int Attempts);
+public sealed record TranscriptHeld(Guid Communication, string? Text, string? Model, DateTimeOffset? At, string? Failure, int Attempts,
+    IReadOnlyList<Turn>? Turns = null);
 
 public interface ITranscripts
 {
@@ -134,4 +135,32 @@ public interface ITranscripts
     Task<IReadOnlyList<(Guid Communication, string RecordingId)>> Waiting(int limit, int tries, CancellationToken ct);
     Task<TranscriptHeld?> Find(Guid communication, CancellationToken ct);
     Task Save(TranscriptHeld transcript, CancellationToken ct);
+}
+
+/// <summary>What the reader made of a transcript. <see cref="Digest"/> is the reading; otherwise
+/// <see cref="Failure"/> says why not, and <see cref="Standing"/> is true when the reason is not this transcript's
+/// (no key, told to slow down, the reader is down or misconfigured): nothing more is tried this round.</summary>
+public sealed record Digested(Digest? Digest, string? Model, string? Failure, bool Standing)
+{
+    public static Digested Made(Digest digest, string model) => new(digest, model, null, false);
+    public static Digested Refused(string failure) => new(null, null, failure, false);
+    public static Digested Stopped(string failure) => new(null, null, failure, true);
+}
+
+public interface IDigester
+{
+    /// <summary>Reads one call's transcript. The direction says who rang whom; no number or name is passed.</summary>
+    Task<Digested> Digest(Direction direction, string transcript, CancellationToken ct);
+}
+
+/// <summary>A call's digest as held: the reading, or why there is none yet and how often it was tried.
+/// <see cref="Version"/> is the version of the reading asked for when it was made.</summary>
+public sealed record DigestHeld(Guid Communication, Digest? Digest, string? Model, int Version, DateTimeOffset? At, string? Failure, int Attempts);
+
+public interface IDigests
+{
+    /// <summary>Calls with a transcript and no digest of this version that have not been given up on, newest first.</summary>
+    Task<IReadOnlyList<(Guid Communication, Direction Direction, string Transcript)>> Waiting(int limit, int tries, int version, CancellationToken ct);
+    Task<DigestHeld?> Find(Guid communication, CancellationToken ct);
+    Task Save(DigestHeld digest, CancellationToken ct);
 }
