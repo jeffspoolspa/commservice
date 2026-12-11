@@ -6,8 +6,10 @@ using Npgsql;
 
 namespace Ledger;
 
-public sealed class PostgresLedger(IDbContextFactory<LedgerDb> dbs) : ILedger
+public sealed class PostgresLedger(IDbContextFactory<LedgerDb> dbs, TimeProvider? clock = null) : ILedger
 {
+    private DateTimeOffset Now => (clock ?? TimeProvider.System).GetUtcNow();
+
     public async Task<Communication?> Begin(Communication communication, CancellationToken ct)
     {
         await using (var db = await dbs.CreateDbContextAsync(ct))
@@ -29,6 +31,9 @@ public sealed class PostgresLedger(IDbContextFactory<LedgerDb> dbs) : ILedger
     {
         await using var db = await dbs.CreateDbContextAsync(ct);
         db.Communications.Add(Rows.Of(seen));
+        // The notice is queued in the same write: it is owed exactly when the communication is held.
+        var now = Now;
+        await PostgresNotices.Queue(db, Domain.Notices.Notice.Of(null, seen, now), seen.Id, now, ct);
         try { await db.SaveChangesAsync(ct); return true; }
         // The (provider, provider id) index is the guard: the same fact seen twice is one communication.
         catch (DbUpdateException taken) when (taken.InnerException is PostgresException { SqlState: "23505" }) { return false; }
@@ -50,6 +55,7 @@ public sealed class PostgresLedger(IDbContextFactory<LedgerDb> dbs) : ILedger
         var (code, detail, attemptedNow) = (now.Failure?.Code, now.Failure?.Detail, Rows.Micros(now.AttemptedAt));
         var call = now.Content as CallContent;
         var (duration, result, recording) = (call?.DurationSeconds, call?.Result, call?.RecordingId);
+        await using var both = await db.Database.BeginTransactionAsync(ct);
         var moved = await db.Communications
             .Where(c => c.Id == was.Id && c.Status == was.Status && c.AttemptedAt == attempted)
             .ExecuteUpdateAsync(s => s
@@ -63,6 +69,13 @@ public sealed class PostgresLedger(IDbContextFactory<LedgerDb> dbs) : ILedger
                 .SetProperty(c => c.RecordingId, recording)
                 .SetProperty(c => c.SentAt, now.SentAt)
                 .SetProperty(c => c.DeliveredAt, now.DeliveredAt), ct);
+        if (moved == 1)
+        {
+            var at = Now;
+            await PostgresNotices.Queue(db, Domain.Notices.Notice.Of(was, now, at), now.Id, at, ct);
+            await db.SaveChangesAsync(ct);
+        }
+        await both.CommitAsync(ct);
         return moved == 1;
     }
 

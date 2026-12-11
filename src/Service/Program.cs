@@ -72,6 +72,18 @@ builder.Services.Configure<DigestOptions>(builder.Configuration.GetSection(Diges
 builder.Services.AddSingleton<Application.Digesting.CallDigesting>();
 builder.Services.Configure<DigestSettings>(builder.Configuration.GetSection(DigestSettings.Section));
 builder.Services.AddHostedService<DigestWorker>();
+builder.Services.AddSingleton<PostgresNotices>();
+builder.Services.AddSingleton<INotices>(sp => sp.GetRequiredService<PostgresNotices>());
+builder.Services.AddSingleton<ISubscriptions>(sp => sp.GetRequiredService<PostgresNotices>());
+builder.Services.AddSingleton<IWebhookWire, HttpWebhookWire>();
+// A subscriber's address is never followed elsewhere, and is given ten seconds to take a notice.
+builder.Services.AddHttpClient(HttpWebhookWire.Client, client => client.Timeout = TimeSpan.FromSeconds(10))
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
+builder.Services.AddSingleton<INoticeBodies, NoticeBodies>();
+builder.Services.AddSingleton<Application.Notifying.Subscribing>();
+builder.Services.AddSingleton<Application.Notifying.Delivering>();
+builder.Services.Configure<NoticeSettings>(builder.Configuration.GetSection(NoticeSettings.Section));
+builder.Services.AddHostedService<NoticeWorker>();
 builder.Services.AddSingleton<ISuppressions, PostgresSuppressions>();
 builder.Services.AddSingleton<Application.Suppressing.SuppressionBook>();
 builder.Services.AddSingleton<Application.Callbacks.EmailReports>();

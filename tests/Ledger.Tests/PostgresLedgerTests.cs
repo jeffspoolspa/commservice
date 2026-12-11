@@ -343,4 +343,37 @@ public class PostgresLedgerTests
         // Another version: it waits again.
         Assert.Contains(await digests.Waiting(5, 3, version + 1, default), w => w.Communication == call.Id);
     }
+
+    [Fact]
+    public async Task A_notice_is_queued_with_the_write_for_each_subscription_that_wants_it_and_not_for_old_history()
+    {
+        if (await Ledger() is not { } ledger) return;
+        var factory = new Factory(Connection!);
+        var notices = new PostgresNotices(factory);
+        var now = DateTimeOffset.UtcNow;
+        var caller = $"t-{Guid.NewGuid():N}";
+        var wants = new Domain.Notices.Subscription(Guid.CreateVersion7(now), caller, "https://a.example.com/h", [Domain.Notices.Notice.Received, Domain.Notices.Notice.Transcribed], "whsec_eA==", now);
+        var other = new Domain.Notices.Subscription(Guid.CreateVersion7(now), caller, "https://b.example.com/h", [Domain.Notices.Notice.Updated], "whsec_eA==", now);
+        await notices.Add(wants, default);
+        await notices.Add(other, default);
+        Assert.Equal([wants.Id, other.Id], (await notices.Of(caller, default)).Select(s => s.Id));
+
+        var fresh = Observed.Call(Guid.CreateVersion7(now), new CallSeen($"n-{Guid.NewGuid():N}", Direction.Inbound, "+19125550142", "+19125550100", now, 60, "Accepted", "rec-1"))!;
+        var old = Observed.Text(Guid.CreateVersion7(now), new TextSeen($"n-{Guid.NewGuid():N}", Direction.Inbound, "+19125550142", "+19125550100", "Hi", now.AddDays(-3), TextDelivery.Received))!;
+        await ledger.Add(fresh, default);
+        await ledger.Add(old, default);
+        await new PostgresTranscripts(factory).Save(new TranscriptHeld(fresh.Id, "Speaker A: Hi.", "m", now, null, 1), default);
+
+        var due = (await notices.Due(1000, now.AddMinutes(1), default)).Where(n => n.Subscription == wants.Id || n.Subscription == other.Id).ToList();
+        Assert.Equal([(Domain.Notices.Notice.Received, fresh.Id), (Domain.Notices.Notice.Transcribed, fresh.Id)], due.Select(n => (n.Type, n.Communication)));
+        Assert.All(due, n => Assert.Equal((wants.Id, wants.Url, wants.Secret), (n.Subscription, n.Url, n.Secret)));
+
+        await notices.Failed(due[0].Id, 1, now.AddHours(1), "answered 500", default);
+        await notices.Delivered(due[1].Id, now, default);
+        Assert.DoesNotContain(await notices.Due(1000, now.AddMinutes(1), default), n => n.Subscription == wants.Id);
+        Assert.Contains(await notices.Due(1000, now.AddHours(2), default), n => n.Id == due[0].Id && n.Attempts == 1);
+
+        Assert.True(await notices.Remove(caller, wants.Id, now, default));
+        Assert.DoesNotContain(await notices.Due(1000, now.AddHours(2), default), n => n.Subscription == wants.Id);
+    }
 }

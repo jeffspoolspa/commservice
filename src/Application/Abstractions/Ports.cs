@@ -168,3 +168,38 @@ public interface IDigests
     Task<DigestHeld?> Find(Guid communication, CancellationToken ct);
     Task Save(DigestHeld digest, CancellationToken ct);
 }
+
+/// <summary>A notice waiting to be delivered, with where it goes and what signs it.</summary>
+public sealed record NoticeDue(Guid Id, string Type, Guid Communication, DateTimeOffset CreatedAt, int Attempts, Guid Subscription, string Url, string Secret);
+
+public interface ISubscriptions
+{
+    Task Add(Domain.Notices.Subscription subscription, CancellationToken ct);
+    /// <summary>The caller's subscriptions in force, oldest first.</summary>
+    Task<IReadOnlyList<Domain.Notices.Subscription>> Of(string caller, CancellationToken ct);
+    /// <summary>False when the caller has no such subscription in force.</summary>
+    Task<bool> Remove(string caller, Guid id, DateTimeOffset at, CancellationToken ct);
+}
+
+/// <summary>The notices owed to subscribers. They are queued by the Ledger in the same write that changes the
+/// communication, so none is lost and none is said of a change that did not happen.</summary>
+public interface INotices
+{
+    /// <summary>Notices due now, of subscriptions in force, oldest first.</summary>
+    Task<IReadOnlyList<NoticeDue>> Due(int limit, DateTimeOffset now, CancellationToken ct);
+    Task Delivered(Guid id, DateTimeOffset at, CancellationToken ct);
+    /// <summary>A null <paramref name="next"/> gives the notice up.</summary>
+    Task Failed(Guid id, int attempts, DateTimeOffset? next, string failure, CancellationToken ct);
+}
+
+/// <summary>Posts a notice to a subscriber. Null when it was taken (any 2xx); otherwise why not, in a word or two.</summary>
+public interface IWebhookWire
+{
+    Task<string?> Post(string url, IReadOnlyDictionary<string, string> headers, string body, CancellationToken ct);
+}
+
+/// <summary>The body of a notice, as callers read communications. Null when its communication is gone.</summary>
+public interface INoticeBodies
+{
+    Task<string?> Of(NoticeDue notice, CancellationToken ct);
+}
