@@ -52,6 +52,7 @@ builder.Services.AddSingleton<RingCentralHistory>();
 builder.Services.AddSingleton<ITextLog>(sp => sp.GetRequiredService<RingCentralHistory>());
 builder.Services.AddSingleton<ICallLog>(sp => sp.GetRequiredService<RingCentralHistory>());
 builder.Services.AddSingleton<IMailbox, GmailMailbox>();
+builder.Services.AddSingleton<IMailbox, ResendInbox>();
 builder.Services.AddHttpClient(GmailMailbox.Client, client => client.Timeout = TimeSpan.FromSeconds(60));
 builder.Services.AddSingleton<ISources, PostgresSources>();
 builder.Services.AddSingleton<Ingestion>();

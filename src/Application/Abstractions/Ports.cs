@@ -42,6 +42,10 @@ public interface IMailbox
     /// <summary>The mailbox's own address, lower-cased; null when none is configured.</summary>
     string? Address { get; }
 
+    /// <summary>The key its reading is kept under, and the provider its messages are held as.</summary>
+    string Source => Domain.Sources.Source.Mailbox;
+    string Provider => Outbound.Gmail;
+
     IAsyncEnumerable<MailSeen> Read(Window window, CancellationToken ct);
 }
 

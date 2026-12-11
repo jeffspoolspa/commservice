@@ -38,7 +38,7 @@ public sealed class IngestionWorker(Ingestion ingestion, IOptions<IngestionSetti
                     await ingestion.Texts(stopping);
                     await ingestion.Calls(stopping);
                 }
-                if (settings.Value.Mailbox) await ingestion.Mail(stopping);
+                if (settings.Value.Mailbox) await ingestion.Mails(stopping);
             }
             catch (OperationCanceledException) when (stopping.IsCancellationRequested) { return; }
             // Anything the ingestion did not answer for itself (the database, say): wait and go round again.

@@ -17,6 +17,8 @@ public sealed record Source(string Key, TimeSpan Overlap, DateTimeOffset? ReadTh
 
     /// <summary>The mailbox we read, inbox and sent.</summary>
     public const string Mailbox = "gmail:mailbox";
+    /// <summary>The inbox the email provider keeps for us.</summary>
+    public const string Inbox = "resend:inbox";
 
     /// <summary>How far back the first read goes (Carter, 2026-12-10: three months).</summary>
     public static readonly TimeSpan Backfill = TimeSpan.FromDays(90);

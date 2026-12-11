@@ -149,6 +149,8 @@ public static class Outbound
     public const string RingCentral = "ringcentral";
     /// <summary>A mailbox we read. Nothing is sent through it.</summary>
     public const string Gmail = "gmail";
+    /// <summary>An inbox the email provider keeps for us, which we read.</summary>
+    public const string ResendInbox = "resend-inbox";
 
     public static Communication Text(Guid id, Origin origin, Purpose purpose, SenderBook senders, string? to,
         string body, IReadOnlyList<Reference> references, DateTimeOffset now)
