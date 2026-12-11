@@ -53,7 +53,7 @@ public sealed class OpenAiTranscriber(IHttpClientFactory clients, IOptionsMonito
         var status = (int)response.StatusCode;
         var body = await response.Content.ReadAsStringAsync(ct);
         // Not this recording's fault: the key, the allowance, or OpenAI itself.
-        if (status is 401 or 403 or 429 or >= 500) return ([], null, Heard.Stopped($"transcriber {status}"));
+        if (status is 401 or 403 or 429 or >= 500) return ([], null, Heard.Stopped($"transcriber {status}{Code(body)}"));
         if (!response.IsSuccessStatusCode) return ([], null, Heard.Refused($"transcriber {status}{Code(body)}"));
 
         try

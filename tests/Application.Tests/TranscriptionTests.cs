@@ -148,6 +148,14 @@ public class TranscriptionTests
         Assert.Equal("transcriber 400 audio_too_long", (await OpenAi(wire).Hear([1], default)).Failure);
     }
 
+    [Fact]
+    public async Task A_stop_says_whether_the_allowance_is_spent_or_only_the_pace_too_fast()
+    {
+        var wire = new Wire((_, _) => Wire.Json(429, """{"error":{"message":"You exceeded your current quota","type":"insufficient_quota","code":"insufficient_quota"}}"""));
+        var heard = await OpenAi(wire).Hear([1], default);
+        Assert.Equal(("transcriber 429 insufficient_quota", true), (heard.Failure, heard.Standing));
+    }
+
     private static OpenAiTranscriber OpenAi(Wire wire, string? key = "sk-test") =>
         new(wire, new Monitor<ProviderOptions>(new() { OpenAI = { ApiKey = key, BaseUrl = "https://openai.test" } }));
 
