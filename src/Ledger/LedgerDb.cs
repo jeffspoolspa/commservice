@@ -15,6 +15,7 @@ public sealed class LedgerDb(DbContextOptions<LedgerDb> options) : DbContext(opt
     public DbSet<ReferenceRow> References => Set<ReferenceRow>();
     public DbSet<SourceRow> Sources => Set<SourceRow>();
     public DbSet<TranscriptRow> Transcripts => Set<TranscriptRow>();
+    public DbSet<DigestRow> Digests => Set<DigestRow>();
     public DbSet<SuppressionRow> Suppressions => Set<SuppressionRow>();
 
     protected override void OnModelCreating(ModelBuilder model)
@@ -89,6 +90,20 @@ public sealed class LedgerDb(DbContextOptions<LedgerDb> options) : DbContext(opt
             e.Property(x => x.Text).HasColumnName("text");
             e.Property(x => x.Model).HasColumnName("model");
             e.Property(x => x.TranscribedAt).HasColumnName("transcribed_at");
+            e.Property(x => x.Failure).HasColumnName("failure");
+            e.Property(x => x.Attempts).HasColumnName("attempts");
+            e.Property(x => x.Turns).HasColumnName("turns").HasColumnType("jsonb");
+        });
+
+        model.Entity<DigestRow>(e =>
+        {
+            e.ToTable("digests");
+            e.HasKey(x => x.CommunicationId);
+            e.Property(x => x.CommunicationId).HasColumnName("communication_id").ValueGeneratedNever();
+            e.Property(x => x.Digest).HasColumnName("digest").HasColumnType("jsonb");
+            e.Property(x => x.Model).HasColumnName("model");
+            e.Property(x => x.Version).HasColumnName("version");
+            e.Property(x => x.DigestedAt).HasColumnName("digested_at");
             e.Property(x => x.Failure).HasColumnName("failure");
             e.Property(x => x.Attempts).HasColumnName("attempts");
         });
@@ -220,6 +235,20 @@ public sealed class TranscriptRow
     public string? Text { get; set; }
     public string? Model { get; set; }
     public DateTimeOffset? TranscribedAt { get; set; }
+    public string? Failure { get; set; }
+    public int Attempts { get; set; }
+    /// <summary>The turns with their times, as JSON. Null for a transcript made before turns were kept.</summary>
+    public string? Turns { get; set; }
+}
+
+/// <summary>What a reader made of one call's transcript, as JSON, or why there is none yet.</summary>
+public sealed class DigestRow
+{
+    public Guid CommunicationId { get; set; }
+    public string? Digest { get; set; }
+    public string? Model { get; set; }
+    public int Version { get; set; }
+    public DateTimeOffset? DigestedAt { get; set; }
     public string? Failure { get; set; }
     public int Attempts { get; set; }
 }

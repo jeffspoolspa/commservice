@@ -23,4 +23,11 @@ public class TranscriptTests
         Assert.Equal("Hello there.", Transcript.Of([], " Hello there. "));
         Assert.Equal("", Transcript.Of([], null));
     }
+
+    [Fact]
+    public void A_turn_runs_from_its_first_stretch_to_its_last()
+    {
+        var turns = Transcript.Turns([new("A", "Hi.", 0, 1.5), new("A", "It's Pat.", 1.5, 3), new("B", " Hello. ", 3.2, 4), new("B", "  ")]);
+        Assert.Equal([new Turn("A", "Hi. It's Pat.", 0, 3), new Turn("B", "Hello.", 3.2, 4)], turns);
+    }
 }

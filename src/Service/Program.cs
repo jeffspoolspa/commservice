@@ -65,6 +65,12 @@ builder.Services.AddHttpClient(OpenAiTranscriber.Client, client => client.Timeou
 builder.Services.AddSingleton<Application.Transcribing.Transcription>();
 builder.Services.Configure<TranscriptionSettings>(builder.Configuration.GetSection(TranscriptionSettings.Section));
 builder.Services.AddHostedService<TranscriptionWorker>();
+builder.Services.AddSingleton<IDigests, PostgresDigests>();
+builder.Services.AddSingleton<IDigester, OpenAiDigester>();
+builder.Services.Configure<DigestOptions>(builder.Configuration.GetSection(DigestOptions.Section));
+builder.Services.AddSingleton<Application.Digesting.CallDigesting>();
+builder.Services.Configure<DigestSettings>(builder.Configuration.GetSection(DigestSettings.Section));
+builder.Services.AddHostedService<DigestWorker>();
 builder.Services.AddSingleton<ISuppressions, PostgresSuppressions>();
 builder.Services.AddSingleton<Application.Suppressing.SuppressionBook>();
 builder.Services.AddSingleton<Application.Callbacks.EmailReports>();

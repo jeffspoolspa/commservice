@@ -222,6 +222,41 @@ namespace Ledger.Migrations
                     b.ToTable("communications", "comms");
                 });
 
+            modelBuilder.Entity("Ledger.DigestRow", b =>
+                {
+                    b.Property<Guid>("CommunicationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("communication_id");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempts");
+
+                    b.Property<string>("Digest")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("digest");
+
+                    b.Property<DateTimeOffset?>("DigestedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("digested_at");
+
+                    b.Property<string>("Failure")
+                        .HasColumnType("text")
+                        .HasColumnName("failure");
+
+                    b.Property<string>("Model")
+                        .HasColumnType("text")
+                        .HasColumnName("model");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("CommunicationId");
+
+                    b.ToTable("digests", "comms");
+                });
+
             modelBuilder.Entity("Ledger.ReferenceRow", b =>
                 {
                     b.Property<Guid>("CommunicationId")
@@ -340,6 +375,10 @@ namespace Ledger.Migrations
                     b.Property<DateTimeOffset?>("TranscribedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("transcribed_at");
+
+                    b.Property<string>("Turns")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("turns");
 
                     b.HasKey("CommunicationId");
 

@@ -142,6 +142,30 @@ public class TranscriptionTests
     }
 
     [Fact]
+    public async Task The_times_of_a_later_piece_count_from_the_start_of_the_call()
+    {
+        // 36 seconds of frames (0.036 s each); sent in pieces of at most 15 minutes this goes whole, so cut it by hand.
+        var recording = new byte[1000 * 144];
+        for (var at = 0; at < recording.Length; at += 144) (recording[at], recording[at + 1], recording[at + 2]) = (0xFF, 0xF3, 0x48);
+        var pieces = Mp3.Pieces(recording, TimeSpan.FromSeconds(10))!;
+        Assert.Equal(36, pieces.Sum(p => Mp3.Seconds(p.Span)), 3);
+        Assert.InRange(Mp3.Seconds(pieces[0].Span), 9.9, 10);
+    }
+
+    [Fact]
+    public async Task The_turns_and_their_times_are_kept_with_the_transcript()
+    {
+        var (held, ids) = Calls(1);
+        var wire = new Wire((_, _) => Wire.Json(200, """{"text":"Hi. Hello.","segments":[{"speaker":"A","text":"Hi.","start":0.0,"end":1.234},{"speaker":"B","text":"Hello.","start":1.5,"end":2}]}"""));
+        var transcription = new Transcription(held, new Recordings(_ => [1]), OpenAi(wire), new Clock(Noon));
+
+        await transcription.Run(5, default);
+
+        Assert.Equal([new Turn("A", "Hi.", 0, 1.23), new Turn("B", "Hello.", 1.5, 2)], held.Rows[ids[0]].Turns);
+        Assert.Equal("Speaker A: Hi.\n\nSpeaker B: Hello.", held.Rows[ids[0]].Text);
+    }
+
+    [Fact]
     public async Task A_refusal_carries_the_transcribers_one_word_code()
     {
         var wire = new Wire((_, _) => Wire.Json(400, """{"error":{"message":"audio of pat is too long","type":"invalid_request_error","code":"audio_too_long"}}"""));
