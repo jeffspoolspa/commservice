@@ -49,10 +49,28 @@ public static class CommunicationEndpoints
             return lifted.IsFailure ? Answers.Refused(lifted.Error) : Results.Json(new { lifted = lifted.Value });
         });
 
-        v1.MapGet("/communications/{id:guid}", async (Guid id, CommunicationReads reads, CancellationToken ct) =>
+        v1.MapGet("/communications/{id:guid}", async (Guid id, CommunicationReads reads,
+            Application.Abstractions.ITranscripts transcripts, CancellationToken ct) =>
         {
             var found = await reads.One(id, ct);
-            return found.IsFailure ? Answers.Refused(found.Error) : Results.Json(CommunicationRead.Of(found.Value));
+            if (found.IsFailure) return Answers.Refused(found.Error);
+            var transcript = found.Value.Channel == Channel.Call ? await transcripts.Find(id, ct) : null;
+            return Results.Json(CommunicationRead.Of(found.Value) with { Transcript = transcript?.Text });
+        });
+
+        // The carrier's recording of a call, as it holds it. Nothing is kept here: it is fetched when asked for.
+        v1.MapGet("/communications/{id:guid}/recording", async (Guid id, CommunicationReads reads,
+            Application.Abstractions.ICallRecordings recordings, CancellationToken ct) =>
+        {
+            var found = await reads.One(id, ct);
+            if (found.IsFailure) return Answers.Refused(found.Error);
+            if ((found.Value.Content as CallContent)?.RecordingId is not { } recordingId) return Answers.Refused(Application.Errors.NoRecording);
+            try
+            {
+                return await recordings.Fetch(recordingId, ct) is { } audio
+                    ? Results.File(audio, "audio/mpeg") : Answers.Refused(Application.Errors.NoRecording);
+            }
+            catch (InvalidOperationException) { return Results.Problem("the carrier did not give the recording", statusCode: 502); }
         });
 
         v1.MapGet("/communications", async (string? phone, string? email, string? reference, string? channel,

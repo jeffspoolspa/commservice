@@ -14,6 +14,7 @@ public sealed class LedgerDb(DbContextOptions<LedgerDb> options) : DbContext(opt
     public DbSet<CommunicationRow> Communications => Set<CommunicationRow>();
     public DbSet<ReferenceRow> References => Set<ReferenceRow>();
     public DbSet<SourceRow> Sources => Set<SourceRow>();
+    public DbSet<TranscriptRow> Transcripts => Set<TranscriptRow>();
     public DbSet<SuppressionRow> Suppressions => Set<SuppressionRow>();
 
     protected override void OnModelCreating(ModelBuilder model)
@@ -78,6 +79,18 @@ public sealed class LedgerDb(DbContextOptions<LedgerDb> options) : DbContext(opt
             e.HasIndex(c => new { c.ToAddress, c.OccurredAt });
             e.HasIndex(c => new { c.FromAddress, c.OccurredAt });
             e.HasMany(c => c.References).WithOne().HasForeignKey(r => r.CommunicationId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        model.Entity<TranscriptRow>(e =>
+        {
+            e.ToTable("transcripts");
+            e.HasKey(x => x.CommunicationId);
+            e.Property(x => x.CommunicationId).HasColumnName("communication_id").ValueGeneratedNever();
+            e.Property(x => x.Text).HasColumnName("text");
+            e.Property(x => x.Model).HasColumnName("model");
+            e.Property(x => x.TranscribedAt).HasColumnName("transcribed_at");
+            e.Property(x => x.Failure).HasColumnName("failure");
+            e.Property(x => x.Attempts).HasColumnName("attempts");
         });
 
         model.Entity<SourceRow>(e =>
@@ -198,4 +211,15 @@ public sealed class SuppressionRow
     public string? Note { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? LiftedAt { get; set; }
+}
+
+/// <summary>The transcript of one call's recording, or why there is none yet.</summary>
+public sealed class TranscriptRow
+{
+    public Guid CommunicationId { get; set; }
+    public string? Text { get; set; }
+    public string? Model { get; set; }
+    public DateTimeOffset? TranscribedAt { get; set; }
+    public string? Failure { get; set; }
+    public int Attempts { get; set; }
 }

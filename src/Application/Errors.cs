@@ -15,6 +15,8 @@ public static class Errors
 
     public static readonly Error NotFound = Error.NotFound("not_found", "no such communication");
 
+    public static readonly Error NoRecording = Error.NotFound("no_recording", "there is no recording of this communication");
+
     /// <summary>Never guessed: the purpose picks the sender, and decides which unsubscribes apply.</summary>
     public static readonly Error PurposeRequired = Invalid("purpose is required: transactional or marketing");
 
