@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Ledger;
 
-public sealed class PostgresDigests(IDbContextFactory<LedgerDb> dbs) : IDigests
+public sealed class PostgresDigests(IDbContextFactory<LedgerDb> dbs, TimeProvider? clock = null) : IDigests
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) } };
 
@@ -36,6 +36,8 @@ public sealed class PostgresDigests(IDbContextFactory<LedgerDb> dbs) : IDigests
         await using var db = await dbs.CreateDbContextAsync(ct);
         var row = await db.Digests.SingleOrDefaultAsync(d => d.CommunicationId == digest.Communication, ct);
         if (row is null) db.Digests.Add(row = new DigestRow { CommunicationId = digest.Communication });
+        if (digest.Digest is not null)
+            await PostgresNotices.OfCall(db, Domain.Notices.Notice.Digested, digest.Communication, (clock ?? TimeProvider.System).GetUtcNow(), ct);
         (row.Digest, row.Model, row.Version, row.DigestedAt, row.Failure, row.Attempts) =
             (digest.Digest is null ? null : JsonSerializer.Serialize(digest.Digest, Json), digest.Model, digest.Version, digest.At, digest.Failure, digest.Attempts);
         await db.SaveChangesAsync(ct);

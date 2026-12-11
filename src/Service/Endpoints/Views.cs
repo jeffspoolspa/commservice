@@ -107,3 +107,14 @@ public sealed record TurnView(string Speaker, Side? Side, string? Name, string T
 /// <summary>What a reader made of a call's transcript, and with which model and when.</summary>
 public sealed record DigestView(string Summary, IReadOnlyList<string> Topics, IReadOnlyList<SpeakerRead> Speakers, Reached Reached,
     bool FollowUp, string? FollowUpNote, string? Model, DateTimeOffset? At);
+
+/// <summary>What a subscriber is sent: which notice, what happened, and the communication it is about.</summary>
+public sealed record NoticeView(Guid Id, string Type, DateTimeOffset CreatedAt, CommunicationView Communication);
+
+/// <summary>A webhook as its caller sees it. The secret is shown only in the answer that makes it.</summary>
+public sealed record WebhookView(Guid Id, string Url, IReadOnlyList<string> Events, DateTimeOffset CreatedAt, string? Secret = null)
+{
+    public static WebhookView Of(Domain.Notices.Subscription s, bool withSecret = false) => new(s.Id, s.Url, s.Events, s.CreatedAt, withSecret ? s.Secret : null);
+}
+
+public sealed record AddWebhook(string? Url, IReadOnlyList<string>? Events);

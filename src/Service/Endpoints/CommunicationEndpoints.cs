@@ -19,6 +19,23 @@ public static class CommunicationEndpoints
         v1.MapPost("/calls", async (HttpContext http, PlaceCall ask, Sender sender, CancellationToken ct) =>
             Answers.OfSend(await sender.Call(RequireCaller.Of(http), Answers.Key(http), ask, ct)));
 
+        // A caller's webhooks: where it is told, the moment it happens, of what comes in and what changes.
+        v1.MapPost("/webhooks", async (HttpContext http, AddWebhook ask, Application.Notifying.Subscribing subscribing,
+            Microsoft.Extensions.Options.IOptions<Service.Workers.NoticeSettings> settings, CancellationToken ct) =>
+        {
+            var made = await subscribing.Add(RequireCaller.Of(http), ask.Url, ask.Events, settings.Value.AllowInsecure, ct);
+            return made.IsFailure ? Answers.Refused(made.Error) : Results.Json(WebhookView.Of(made.Value, withSecret: true), statusCode: 201);
+        });
+
+        v1.MapGet("/webhooks", async (HttpContext http, Application.Notifying.Subscribing subscribing, CancellationToken ct) =>
+            Results.Json(new { webhooks = (await subscribing.Of(RequireCaller.Of(http), ct)).Select(s => WebhookView.Of(s)) }));
+
+        v1.MapDelete("/webhooks/{id:guid}", async (HttpContext http, Guid id, Application.Notifying.Subscribing subscribing, CancellationToken ct) =>
+        {
+            var removed = await subscribing.Remove(RequireCaller.Of(http), id, ct);
+            return removed.IsFailure ? Answers.Refused(removed.Error) : Results.NoContent();
+        });
+
         // How far the texts and the call log have been read: what a search can and cannot yet show.
         v1.MapGet("/sources", async (Application.Abstractions.ISources sources, CancellationToken ct) =>
         {

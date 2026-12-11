@@ -16,6 +16,8 @@ public sealed class LedgerDb(DbContextOptions<LedgerDb> options) : DbContext(opt
     public DbSet<SourceRow> Sources => Set<SourceRow>();
     public DbSet<TranscriptRow> Transcripts => Set<TranscriptRow>();
     public DbSet<DigestRow> Digests => Set<DigestRow>();
+    public DbSet<SubscriptionRow> Subscriptions => Set<SubscriptionRow>();
+    public DbSet<NoticeRow> Notices => Set<NoticeRow>();
     public DbSet<SuppressionRow> Suppressions => Set<SuppressionRow>();
 
     protected override void OnModelCreating(ModelBuilder model)
@@ -93,6 +95,36 @@ public sealed class LedgerDb(DbContextOptions<LedgerDb> options) : DbContext(opt
             e.Property(x => x.Failure).HasColumnName("failure");
             e.Property(x => x.Attempts).HasColumnName("attempts");
             e.Property(x => x.Turns).HasColumnName("turns").HasColumnType("jsonb");
+        });
+
+        model.Entity<SubscriptionRow>(e =>
+        {
+            e.ToTable("subscriptions");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(x => x.Caller).HasColumnName("caller");
+            e.Property(x => x.Url).HasColumnName("url");
+            e.Property(x => x.Events).HasColumnName("events");
+            e.Property(x => x.Secret).HasColumnName("secret");
+            e.Property(x => x.CreatedAt).HasColumnName("created_at");
+            e.Property(x => x.RemovedAt).HasColumnName("removed_at");
+            e.HasIndex(x => x.Caller);
+        });
+
+        model.Entity<NoticeRow>(e =>
+        {
+            e.ToTable("notices");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(x => x.SubscriptionId).HasColumnName("subscription_id");
+            e.Property(x => x.Type).HasColumnName("type");
+            e.Property(x => x.CommunicationId).HasColumnName("communication_id");
+            e.Property(x => x.CreatedAt).HasColumnName("created_at");
+            e.Property(x => x.Attempts).HasColumnName("attempts");
+            e.Property(x => x.NextAttemptAt).HasColumnName("next_attempt_at");
+            e.Property(x => x.DeliveredAt).HasColumnName("delivered_at");
+            e.Property(x => x.Failure).HasColumnName("failure");
+            e.HasIndex(x => x.NextAttemptAt).HasFilter("next_attempt_at is not null");
         });
 
         model.Entity<DigestRow>(e =>
@@ -251,4 +283,30 @@ public sealed class DigestRow
     public DateTimeOffset? DigestedAt { get; set; }
     public string? Failure { get; set; }
     public int Attempts { get; set; }
+}
+
+/// <summary>A caller's standing ask to be told of events at an address.</summary>
+public sealed class SubscriptionRow
+{
+    public Guid Id { get; set; }
+    public required string Caller { get; set; }
+    public required string Url { get; set; }
+    public string[] Events { get; set; } = [];
+    public required string Secret { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? RemovedAt { get; set; }
+}
+
+/// <summary>One notice owed to one subscription. <see cref="NextAttemptAt"/> is null once it is delivered or given up.</summary>
+public sealed class NoticeRow
+{
+    public Guid Id { get; set; }
+    public Guid SubscriptionId { get; set; }
+    public required string Type { get; set; }
+    public Guid CommunicationId { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public int Attempts { get; set; }
+    public DateTimeOffset? NextAttemptAt { get; set; }
+    public DateTimeOffset? DeliveredAt { get; set; }
+    public string? Failure { get; set; }
 }

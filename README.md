@@ -41,6 +41,10 @@ the one who rang reached (a person, voicemail, a menu), and whether something is
 kept apart from the transcript; after changing the topics or the model, raise `Digest.Version` and every call is
 read again, without any recording being transcribed again.
 
+Callers can be told of events as they happen (`/v1/webhooks`, see `docs/api.md`): a notice is queued in the same
+database write that changes a communication, and delivered signed, with retries, by a worker (`Notices` in
+`settings.json`).
+
 Caller keys are issued and revoked over `/admin/callers` with `Admin__Key` (see `docs/api.md`), or by command.
 
 Commands: `callers add <name>` (prints a key once), `callers revoke <name>`, `sync texts`, `sync calls` and `sync mail` (one read

@@ -217,9 +217,47 @@ lifting here does not take an address off it.
 its signature is the provider's (401 otherwise; 503 while no signing secret is configured). It moves an email to
 `delivered`, or to `failed` with `not_delivered`, and makes the suppressions above.
 
-## Not yet
+## Webhooks
 
-Events out: slice 4b (`docs/plan.md`).
+A caller is told of what happens, the moment the service knows it, at an address it names.
+
+### `POST /v1/webhooks`
+
+`{ "url": "https://leads.example.com/hooks/comms", "events": ["communication.received"] }` answers 201 with
+`{ "id": "…", "url": "…", "events": […], "createdAt": "…", "secret": "whsec_…" }`. The `secret` is shown only
+here: keep it. `url` is a public https address. `events` is optional; without it every event is sent. At most ten
+webhooks per caller. `GET /v1/webhooks` lists the caller's own (no secrets); `DELETE /v1/webhooks/{id}` ends one.
+
+| Event | When |
+|---|---|
+| `communication.received` | A text, an email or a call came in. |
+| `communication.recorded` | Something of ours that this service was not asked to send was found at a provider: a text typed in the carrier's app, a call a desk placed, mail sent from the mailbox. |
+| `communication.updated` | A communication's status moved: `delivered`, `failed`, `answered`, `missed`, `voicemail`. The move a send's own answer already told its caller is not repeated. |
+| `call.transcribed` | A call has its transcript. |
+| `call.digested` | A call has its digest. |
+
+Each notice is a POST of JSON:
+
+```json
+{ "id": "…", "type": "communication.received", "createdAt": "2026-12-11T20:00:00Z",
+  "communication": { "id": "…", "channel": "text", "direction": "inbound", "status": "received",
+                     "from": "+19125550142", "to": "+19125550100", "occurredAt": "…" } }
+```
+
+`communication` is the shape under Reading, without its body: read `GET /v1/communications/{id}` for the text of
+a message, a transcript or a digest. The same `id` comes again when a notice is repeated, so a receiver that keeps
+the ids it has handled handles each once.
+
+- **Checking it is ours.** Notices are signed as the Standard Webhooks specification says, so any of its libraries
+  checks one with the secret: headers `webhook-id`, `webhook-timestamp` (seconds) and `webhook-signature`
+  (`v1,` then the base64 HMAC-SHA256 of `id.timestamp.body`, keyed with the secret's bytes after `whsec_`).
+- **Answering.** Any 2xx within ten seconds takes the notice. Anything else, and it is sent again after 5 seconds,
+  30 seconds, 2 minutes, 10 minutes, 1 hour, 6 hours and 24 hours, then given up. Redirects are not followed.
+- **Order.** One webhook's notices go in the order they were made; one that fails holds back those behind it.
+- **How soon.** A notice goes within a couple of seconds of the service knowing. Delivery reports of email are
+  known at once. Texts, calls and mail that come in are known when the provider's history is next read, which is
+  every few minutes (`GET /v1/sources`).
+- **History.** Nothing is said of a communication more than a day old, so reading old history back in sends nothing.
 
 ## Caller keys
 
