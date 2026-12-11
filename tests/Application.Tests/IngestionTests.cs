@@ -17,7 +17,7 @@ public class IngestionTests
         public History History { get; } = new();
         public MemorySuppressions Suppressions { get; } = new();
         public Clock Clock { get; } = new(Noon);
-        public Ingestion Ingestion => new(Ledger, Sources, Suppressions, History, History, History, Book.Senders, Clock, NullLogger<Ingestion>.Instance);
+        public Ingestion Ingestion => new(Ledger, Sources, Suppressions, History, History, [History], Book.Senders, Clock, NullLogger<Ingestion>.Instance);
 
         /// <summary>As if a read ended ten minutes ago, so the next read is one window.</summary>
         public Bench Current()

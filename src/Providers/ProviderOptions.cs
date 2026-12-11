@@ -44,6 +44,9 @@ public sealed class ResendOptions
     public string BaseUrl { get; set; } = "https://api.resend.com";
     /// <summary>The signing secret of the webhook Resend calls us on (whsec_…). Without it every callback is refused.</summary>
     public string? WebhookSecret { get; set; }
+    /// <summary>The address of an inbox Resend keeps for us, read like a mailbox. Empty: none. Reading it needs a
+    /// key that may read, not only send.</summary>
+    public string? Inbox { get; set; }
 }
 
 public sealed class RingCentralOptions

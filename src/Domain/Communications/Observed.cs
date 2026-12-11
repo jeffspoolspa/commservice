@@ -103,7 +103,7 @@ public static class Observed
     /// of our own addresses (the team's blind copy of something a system sent); anything else came in. The first
     /// address it was to is its recipient; the rest are copies.
     /// </summary>
-    public static Communication Mail(Guid id, MailSeen seen, IReadOnlySet<string> ours)
+    public static Communication Mail(Guid id, MailSeen seen, IReadOnlySet<string> ours, string provider = Outbound.Gmail)
     {
         var from = Address(seen.From);
         var to = seen.To.Select(Address).Where(a => a.Length > 0).Distinct().ToArray();
@@ -114,7 +114,7 @@ public static class Observed
             From = from, To = to.FirstOrDefault() ?? "",
             Content = new EmailContent(seen.Subject.Trim(), seen.Html ?? "", seen.Text,
                 [.. to.Skip(1).Concat(seen.Cc.Select(Address)).Where(a => a.Length > 0 && a != to.FirstOrDefault()).Distinct()], [], null, Word(seen.FromName)),
-            Status = outbound ? Status.Sent : Status.Received, Provider = Outbound.Gmail, ProviderId = seen.ProviderId,
+            Status = outbound ? Status.Sent : Status.Received, Provider = provider, ProviderId = seen.ProviderId,
             OccurredAt = seen.At, AttemptedAt = seen.At, SentAt = outbound ? seen.At : null,
         };
     }

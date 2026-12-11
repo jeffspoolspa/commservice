@@ -16,7 +16,7 @@ public sealed record SyncReport(string Source, int Seen, int Added, int Changed,
 /// found again here and only has its delivery brought up to date.
 /// </summary>
 public sealed class Ingestion(ILedger ledger, ISources sources, ISuppressions suppressions, ITextLog texts, ICallLog calls,
-    IMailbox mailbox, Domain.Senders.SenderBook senders, TimeProvider clock,
+    IEnumerable<IMailbox> mailboxes, Domain.Senders.SenderBook senders, TimeProvider clock,
     ILogger<Ingestion> log)
 {
     public Task<SyncReport> Texts(CancellationToken ct) =>
@@ -29,18 +29,31 @@ public sealed class Ingestion(ILedger ledger, ISources sources, ISuppressions su
 
     /// <summary>The mailbox, inbox and sent. A message is never changed once held; the copy of an email this service
     /// sent is passed over, because that email is already held.</summary>
-    public Task<SyncReport> Mail(CancellationToken ct)
+    public async Task<SyncReport> Mail(CancellationToken ct) => (await Mails(ct))[0];
+
+    /// <summary>Every mailbox that is configured, one after the other; with none configured, the first, so its
+    /// report says what is missing.</summary>
+    public async Task<IReadOnlyList<SyncReport>> Mails(CancellationToken ct)
     {
-        var ours = new HashSet<string>(new[] { senders.Transactional?.Address, senders.Marketing?.Address, mailbox.Address }.OfType<string>());
-        return Sync(Source.Mailbox, mailbox.Read, seen => seen.ProviderId, seen => seen.At,
-            (id, seen) => Observed.Mail(id, seen, ours), (_, _) => null, ct,
+        var configured = mailboxes.Where(m => m.Address is not null).ToList();
+        if (configured.Count == 0) configured = [.. mailboxes.Take(1)];
+        var reports = new List<SyncReport>();
+        foreach (var mailbox in configured) reports.Add(await Mail(mailbox, ct));
+        return reports;
+    }
+
+    private Task<SyncReport> Mail(IMailbox mailbox, CancellationToken ct)
+    {
+        var ours = new HashSet<string>(new[] { senders.Transactional?.Address, senders.Marketing?.Address }.Concat(mailboxes.Select(m => m.Address)).OfType<string>());
+        return Sync(mailbox.Source, mailbox.Read, seen => seen.ProviderId, seen => seen.At,
+            (id, seen) => Observed.Mail(id, seen, ours, mailbox.Provider), (_, _) => null, ct,
             async (seen, stop) =>
             {
-                var mail = Observed.Mail(Guid.Empty, seen, ours);
+                var mail = Observed.Mail(Guid.Empty, seen, ours, mailbox.Provider);
                 if (mail.Direction != Direction.Outbound || mail.To.Length == 0) return false;
                 var sent = await ledger.SentEmails(mail.To, mail.OccurredAt - Observed.CopyWithin, mail.OccurredAt + Observed.CopyWithin, stop);
                 return sent.Any(email => Observed.IsCopyOf(email, mail));
-            }, Outbound.Gmail, countOurs: false);
+            }, mailbox.Provider, countOurs: false);
     }
 
     /// <summary>The call we placed that this log record is, brought up to date; false when it is nobody's.</summary>

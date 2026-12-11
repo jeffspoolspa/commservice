@@ -15,7 +15,10 @@
     "TextLine": "+19125540636",
     "RingFirst": ""
   },
-  "Providers": { "Gmail": { "Mailbox": "jpsbilling@jeffspoolspa.com" } },
+  "Providers": {
+    "Gmail": { "Mailbox": "jpsbilling@jeffspoolspa.com" },
+    "Resend": { "Inbox": "quotes@jeffspoolspasales.com" }
+  },
   "Ingestion": { "Enabled": true, "Mailbox": true, "EveryMinutes": 5 },
   "Transcription": { "Enabled": true, "PerRound": 8, "Together": 4, "EveryMinutes": 1 },
   "Digest": {

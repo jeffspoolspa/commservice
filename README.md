@@ -26,7 +26,9 @@ and changed by a merge; only keys, tokens and passwords are variables. A variabl
 
 Reading RingCentral's texts and call log is off until `Ingestion__Enabled=true`, and reading the mailbox until
 `Ingestion__Mailbox=true` (with `Providers__Gmail__Mailbox`, `__ServiceAccountEmail`, `__PrivateKey`); then they run
-every `Ingestion__EveryMinutes` (5). The first read goes back three months.
+every `Ingestion__EveryMinutes` (5). The first read goes back three months. An inbox Resend keeps for us
+(`Providers.Resend.Inbox` in `settings.json`) is read the same way, as a second mailbox; that needs a Resend key
+that may read, not only send.
 
 Recorded calls are transcribed, newest first, once `Transcription.Enabled` is true in `settings.json` and
 `Providers__OpenAI__ApiKey` is set: each recording is fetched from RingCentral and sent to OpenAI, and the text is
