@@ -21,6 +21,11 @@ builder.Logging.ClearProviders().AddJsonConsole(json => json.IncludeScopes = tru
 if (Environment.GetEnvironmentVariable("PORT") is { Length: > 0 } port)
     builder.WebHost.UseUrls($"http://+:{port}");
 
+// What is not a secret is kept in settings.json, beside the service; a variable still wins over it.
+builder.Configuration
+    .AddJsonFile(Path.Combine(AppContext.BaseDirectory, "settings.json"), optional: true)
+    .AddEnvironmentVariables();
+
 builder.Services.ConfigureHttpJsonOptions(Wire);
 
 builder.Services.AddDbContextFactory<LedgerDb>(options => options.UseNpgsql(
