@@ -12,13 +12,34 @@ public sealed class OpenAiTranscriber(IHttpClientFactory clients, IOptionsMonito
 {
     public const string Client = "openai";
 
+    /// <summary>The transcriber refuses a recording much longer than this, so a longer one is sent in pieces.</summary>
+    public static readonly TimeSpan LongestPiece = TimeSpan.FromMinutes(15);
+
     public async Task<Heard> Hear(byte[] recording, CancellationToken ct)
     {
         var settings = options.CurrentValue.OpenAI;
         if (string.IsNullOrWhiteSpace(settings.ApiKey)) return Heard.Stopped("transcriber_not_configured");
 
+        // What cannot be cut here (not an MP3) is sent whole, and is refused if it is too long.
+        var pieces = Mp3.Pieces(recording, LongestPiece) ?? [recording];
+        var spoken = new List<Spoken>();
+        var whole = new List<string>();
+        for (var piece = 0; piece < pieces.Count; piece++)
+        {
+            var (said, text, refusal) = await Piece(pieces[piece], settings, ct);
+            if (refusal is not null) return refusal;
+            // The voices are told apart afresh in each piece: speaker A of one is not known to be A of the next.
+            spoken.AddRange(pieces.Count == 1 ? said : said.Select(s => s with { Speaker = $"{s.Speaker ?? "?"} (part {piece + 1})" }));
+            if (!string.IsNullOrWhiteSpace(text)) whole.Add(text.Trim());
+        }
+        var transcript = Transcript.Of(spoken, string.Join(' ', whole));
+        return transcript.Length == 0 ? Heard.Refused("nothing_heard") : Heard.Said(transcript, settings.Model);
+    }
+
+    private async Task<(List<Spoken> Spoken, string? Text, Heard? Refusal)> Piece(ReadOnlyMemory<byte> recording, OpenAiOptions settings, CancellationToken ct)
+    {
         using var form = new MultipartFormDataContent();
-        var file = new ByteArrayContent(recording);
+        var file = new ReadOnlyMemoryContent(recording);
         file.Headers.ContentType = new MediaTypeHeaderValue("audio/mpeg");
         form.Add(file, "file", "recording.mp3");
         form.Add(new StringContent(settings.Model), "model");
@@ -30,22 +51,35 @@ public sealed class OpenAiTranscriber(IHttpClientFactory clients, IOptionsMonito
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", settings.ApiKey);
         using var response = await clients.CreateClient(Client).SendAsync(request, ct);
         var status = (int)response.StatusCode;
+        var body = await response.Content.ReadAsStringAsync(ct);
         // Not this recording's fault: the key, the allowance, or OpenAI itself.
-        if (status is 401 or 403 or 429 or >= 500) return Heard.Stopped($"transcriber {status}");
-        if (!response.IsSuccessStatusCode) return Heard.Refused($"transcriber {status}");
+        if (status is 401 or 403 or 429 or >= 500) return ([], null, Heard.Stopped($"transcriber {status}"));
+        if (!response.IsSuccessStatusCode) return ([], null, Heard.Refused($"transcriber {status}{Code(body)}"));
 
         try
         {
-            using var answer = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+            using var answer = JsonDocument.Parse(body);
             var root = answer.RootElement;
             var spoken = root.TryGetProperty("segments", out var segments) && segments.ValueKind == JsonValueKind.Array
                 ? segments.EnumerateArray().Where(s => s.ValueKind == JsonValueKind.Object)
                     .Select(s => new Spoken(Word(s, "speaker"), Word(s, "text") ?? "")).ToList()
                 : [];
-            var text = Transcript.Of(spoken, Word(root, "text"));
-            return text.Length == 0 ? Heard.Refused("nothing_heard") : Heard.Said(text, settings.Model);
+            return (spoken, Word(root, "text"), null);
         }
-        catch (JsonException) { return Heard.Refused("transcriber answered what could not be read"); }
+        catch (JsonException) { return ([], null, Heard.Refused("transcriber answered what could not be read")); }
+    }
+
+    /// <summary>OpenAI's one-word code for a refusal (never its sentence, which can quote the call).</summary>
+    private static string Code(string body)
+    {
+        try
+        {
+            using var answer = JsonDocument.Parse(body);
+            return answer.RootElement.ValueKind == JsonValueKind.Object && answer.RootElement.TryGetProperty("error", out var error)
+                && error.ValueKind == JsonValueKind.Object && (Word(error, "code") ?? Word(error, "type")) is { Length: > 0 and <= 60 } word
+                && word.All(c => char.IsAsciiLetterOrDigit(c) || c == '_') ? $" {word}" : "";
+        }
+        catch (JsonException) { return ""; }
     }
 
     private static string? Word(JsonElement record, string name) =>

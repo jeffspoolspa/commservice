@@ -102,7 +102,10 @@ extension is `ext:101`.
 
 A call that was recorded has a `recordingId`, and once it has been transcribed its `transcript`: what was said, one
 paragraph per turn, each beginning `Speaker A:` or `Speaker B:` (the transcriber tells the voices apart; it does not
-know who they are). `transcript` is null until then, and stays null for a call that was not recorded.
+know who they are). `transcript` is null until then, and stays null for a call that was not recorded. A recording
+over fifteen minutes is transcribed in pieces, and the voices are told apart afresh in each: its turns begin
+`Speaker A (part 1):`, and A of one part is not known to be A of the next. When a recording could not be transcribed,
+`transcriptFailure` says why in a word or two (`recording_gone`, `transcriber 400 …`).
 
 ### `GET /v1/communications/{id}/recording`
 

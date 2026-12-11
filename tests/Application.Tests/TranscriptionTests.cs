@@ -103,6 +103,51 @@ public class TranscriptionTests
         Assert.Empty(held.Rows);
     }
 
+    [Fact]
+    public async Task Several_recordings_are_worked_on_at_once_and_each_is_held_once()
+    {
+        var (held, ids) = Calls(9);
+        var (now, most) = (0, 0);
+        var transcription = new Transcription(held, new Recordings(_ => [1]), new SlowTranscriber(async () =>
+        {
+            most = Math.Max(most, Interlocked.Increment(ref now));
+            await Task.Delay(30);
+            Interlocked.Decrement(ref now);
+        }), new Clock(Noon));
+
+        Assert.Equal(new TranscriptionRound(9, 0, null), await transcription.Run(20, default, together: 3));
+        Assert.Equal(3, most);
+        Assert.All(ids, id => Assert.Equal(1, held.Rows[id].Attempts));
+    }
+
+    private sealed class SlowTranscriber(Func<Task> work) : ITranscriber
+    {
+        public async Task<Heard> Hear(byte[] recording, CancellationToken ct) { await work(); return Heard.Said("x", "m"); }
+    }
+
+    [Fact]
+    public async Task A_long_recording_is_sent_in_pieces_and_its_turns_say_which_piece()
+    {
+        // 36 seconds of frames, cut at ten.
+        var recording = new byte[1000 * 144];
+        for (var at = 0; at < recording.Length; at += 144) (recording[at], recording[at + 1], recording[at + 2]) = (0xFF, 0xF3, 0x48);
+        var wire = new Wire((_, _) => Wire.Json(200, """{"text":"Hi.","segments":[{"speaker":"A","text":"Hi."}]}"""));
+        var pieces = Mp3.Pieces(recording, TimeSpan.FromSeconds(10))!;
+
+        // The transcriber's own longest piece is fifteen minutes, so this recording goes whole…
+        Assert.Equal("Speaker A: Hi.", (await OpenAi(wire).Hear(recording, default)).Text);
+        Assert.Single(wire.Sent);
+        // …and four pieces of it are four askings.
+        Assert.Equal(4, pieces.Count);
+    }
+
+    [Fact]
+    public async Task A_refusal_carries_the_transcribers_one_word_code()
+    {
+        var wire = new Wire((_, _) => Wire.Json(400, """{"error":{"message":"audio of pat is too long","type":"invalid_request_error","code":"audio_too_long"}}"""));
+        Assert.Equal("transcriber 400 audio_too_long", (await OpenAi(wire).Hear([1], default)).Failure);
+    }
+
     private static OpenAiTranscriber OpenAi(Wire wire, string? key = "sk-test") =>
         new(wire, new Monitor<ProviderOptions>(new() { OpenAI = { ApiKey = key, BaseUrl = "https://openai.test" } }));
 
@@ -133,6 +178,7 @@ public class TranscriptionTests
         var wire = new Wire((_, _) => Wire.Json(status, """{"error":{"message":"heard: my card number is 4111"}}"""));
         var heard = await OpenAi(wire).Hear([1], default);
         Assert.Equal((null, $"transcriber {status}", standing), (heard.Text, heard.Failure, heard.Standing));
+        Assert.DoesNotContain("4111", heard.Failure);
     }
 
     [Fact]

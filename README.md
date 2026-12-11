@@ -30,7 +30,8 @@ every `Ingestion__EveryMinutes` (5). The first read goes back three months.
 
 Recorded calls are transcribed, newest first, once `Transcription.Enabled` is true in `settings.json` and
 `Providers__OpenAI__ApiKey` is set: each recording is fetched from RingCentral and sent to OpenAI, and the text is
-kept with the call. A recording over 25 MB is not sent.
+kept with the call. A recording over fifteen minutes is sent in pieces; several recordings are worked on at once
+(`Transcription.Together`).
 
 Caller keys are issued and revoked over `/admin/callers` with `Admin__Key` (see `docs/api.md`), or by command.
 

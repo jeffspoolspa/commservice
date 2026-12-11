@@ -6,8 +6,8 @@ public sealed record Spoken(string? Speaker, string Text);
 /// <summary>What was said on a call, as text. One line per turn: consecutive stretches by one speaker are one turn.</summary>
 public static class Transcript
 {
-    /// <summary>Recordings longer than this are not sent to be transcribed: the transcriber refuses them.</summary>
-    public const int LargestRecordingBytes = 25 * 1024 * 1024;
+    /// <summary>A recording larger than this is not transcribed: hours of talk, or not a call at all.</summary>
+    public const int LargestRecordingBytes = 100 * 1024 * 1024;
 
     /// <summary>How many times one recording is tried before it is left alone.</summary>
     public const int Tries = 3;
