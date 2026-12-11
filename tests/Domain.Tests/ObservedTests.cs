@@ -199,4 +199,14 @@ public class ObservedTests
         Assert.False(Observed.IsCopyOf(sent, Copy(minutes: 30)));
         Assert.False(Observed.IsCopyOf(Copy(), Copy()));    // a mailbox message is not a send of ours
     }
+
+    [Fact]
+    public void Mail_addressed_to_nobody_and_only_copied_is_still_held()
+    {
+        // A newsletter or a blind copy: no To at all, yet it has a Cc.
+        var mail = Observed.Mail(Guid.NewGuid(), new MailSeen("g-9", false, "news@example.com", null, [], ["Kim@Example.com"], "Hello", null, "hi", Noon),
+            new HashSet<string>());
+        Assert.Equal(("", Direction.Inbound), (mail.To, mail.Direction));
+        Assert.Equal(["kim@example.com"], ((EmailContent)mail.Content!).Cc);
+    }
 }

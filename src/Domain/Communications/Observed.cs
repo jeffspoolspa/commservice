@@ -113,7 +113,7 @@ public static class Observed
             Id = id, Channel = Channel.Email, Direction = outbound ? Direction.Outbound : Direction.Inbound, Purpose = null,
             From = from, To = to.FirstOrDefault() ?? "",
             Content = new EmailContent(seen.Subject.Trim(), seen.Html ?? "", seen.Text,
-                [.. to.Skip(1).Concat(seen.Cc.Select(Address)).Where(a => a.Length > 0 && a != to[0]).Distinct()], [], null, Word(seen.FromName)),
+                [.. to.Skip(1).Concat(seen.Cc.Select(Address)).Where(a => a.Length > 0 && a != to.FirstOrDefault()).Distinct()], [], null, Word(seen.FromName)),
             Status = outbound ? Status.Sent : Status.Received, Provider = Outbound.Gmail, ProviderId = seen.ProviderId,
             OccurredAt = seen.At, AttemptedAt = seen.At, SentAt = outbound ? seen.At : null,
         };
