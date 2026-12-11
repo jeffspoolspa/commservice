@@ -1,0 +1,20 @@
+{
+  "//": [
+    "The values the running service uses that are not secrets: who we send as, which mailbox we read, what is switched on.",
+    "Change one here and merge: the next deploy runs with it. A variable set where the service runs still wins over this file.",
+    "Never a key, token or password here: those are variables only (see appsettings.json)."
+  ],
+  "Senders": {
+    "Transactional": {
+      "Address": "jpsbilling@jeffspoolspa.com",
+      "Name": "Jeff's Pool & Spa Service | Perfect Pools",
+      "ReplyTo": "jpsbilling@jeffspoolspa.com",
+      "Bcc": [ "jpsbilling@jeffspoolspa.com" ]
+    },
+    "Marketing": { "Address": "", "Name": "", "ReplyTo": "jpsbilling@jeffspoolspa.com", "Bcc": [] },
+    "TextLine": "+19125540636",
+    "RingFirst": ""
+  },
+  "Providers": { "Gmail": { "Mailbox": "jpsbilling@jeffspoolspa.com" } },
+  "Ingestion": { "Enabled": false, "Mailbox": false, "EveryMinutes": 5 }
+}
