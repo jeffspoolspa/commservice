@@ -1,7 +1,7 @@
 # commsservice — the API as its callers see it
 
 Every `/v1` request names its caller with `Authorization: Bearer <key>`; without a key it is answered 401. A key is
-made once with `callers add <name>` and only its hash is kept. JSON is camelCase; enums are words (`text`, `sent`).
+made once (see Caller keys, at the end) and only its hash is kept. JSON is camelCase; enums are words (`text`, `sent`).
 
 ## Sending
 
@@ -172,3 +172,18 @@ its signature is the provider's (401 otherwise; 503 while no signing secret is c
 ## Not yet
 
 Events out: slice 4b (`docs/plan.md`).
+
+## Caller keys
+
+For whoever runs the service, not for callers. These exist only when `Admin__Key` (32 characters or more) is set
+where the service runs; they take `Authorization: Bearer <admin key>`, and answer 404 when no admin key is set.
+
+### `POST /admin/callers`
+
+`{ "name": "billing" }` → `{ "name": "billing", "key": "comms_…" }`. The key is in this answer once and nowhere
+else. 409 when a caller of that name already holds a key.
+
+### `DELETE /admin/callers/{name}`
+
+Revokes that caller's key: 204, or 404 when no caller of that name holds one. A revoked key can still be taken for
+up to a minute.
