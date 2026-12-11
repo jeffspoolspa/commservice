@@ -17,5 +17,5 @@
   },
   "Providers": { "Gmail": { "Mailbox": "jpsbilling@jeffspoolspa.com" } },
   "Ingestion": { "Enabled": true, "Mailbox": true, "EveryMinutes": 5 },
-  "Transcription": { "Enabled": true, "PerRound": 5, "EveryMinutes": 1 }
+  "Transcription": { "Enabled": true, "PerRound": 8, "Together": 4, "EveryMinutes": 1 }
 }

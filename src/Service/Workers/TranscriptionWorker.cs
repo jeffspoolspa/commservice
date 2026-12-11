@@ -11,7 +11,10 @@ public sealed class TranscriptionSettings
     public bool Enabled { get; set; }
 
     /// <summary>How many recordings one round takes. The carrier allows few recording downloads a minute.</summary>
-    public int PerRound { get; set; } = 5;
+    public int PerRound { get; set; } = 8;
+
+    /// <summary>How many recordings are worked on at once.</summary>
+    public int Together { get; set; } = 4;
 
     public int EveryMinutes { get; set; } = 1;
 }
@@ -32,10 +35,13 @@ public sealed class TranscriptionWorker(Transcription transcription, IOptions<Tr
         {
             try
             {
-                var round = await transcription.Run(Math.Clamp(settings.Value.PerRound, 1, 50), stopping);
+                var perRound = Math.Clamp(settings.Value.PerRound, 1, 50);
+                var round = await transcription.Run(perRound, stopping, settings.Value.Together);
                 if (round.Transcribed + round.Failed > 0 || round.Stopped is not null)
                     log.LogInformation("transcription: {Transcribed} transcribed, {Failed} not{Stopped}", round.Transcribed, round.Failed,
                         round.Stopped is null ? "" : $"; stopped: {round.Stopped}");
+                // A full round that went through means more are waiting: carry on without the pause.
+                if (round.Stopped is null && round.Transcribed + round.Failed >= perRound && round.Transcribed > 0) continue;
             }
             catch (OperationCanceledException) when (stopping.IsCancellationRequested) { return; }
             catch (Exception failed) { log.LogError("transcription round failed: {Failure}", failed.GetType().Name); }
