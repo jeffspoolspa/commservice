@@ -55,6 +55,11 @@ public sealed class PostgresLedger(IDbContextFactory<LedgerDb> dbs, TimeProvider
         var (code, detail, attemptedNow) = (now.Failure?.Code, now.Failure?.Detail, Rows.Micros(now.AttemptedAt));
         var call = now.Content as CallContent;
         var (duration, result, recording) = (call?.DurationSeconds, call?.Result, call?.RecordingId);
+        // The move and its notice land together. The database is set to retry what a dropped connection breaks,
+        // and a retried piece of work must hold its whole transaction, so it runs through that strategy.
+        return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+        db.ChangeTracker.Clear();
         await using var both = await db.Database.BeginTransactionAsync(ct);
         var moved = await db.Communications
             .Where(c => c.Id == was.Id && c.Status == was.Status && c.AttemptedAt == attempted)
@@ -77,6 +82,7 @@ public sealed class PostgresLedger(IDbContextFactory<LedgerDb> dbs, TimeProvider
         }
         await both.CommitAsync(ct);
         return moved == 1;
+        });
     }
 
     public async Task<IReadOnlyList<Communication>> PlacedCalls(string to, DateTimeOffset since, CancellationToken ct)

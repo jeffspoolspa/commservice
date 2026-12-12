@@ -18,7 +18,8 @@ public class PostgresLedgerTests
     private sealed class Factory(string connection) : IDbContextFactory<LedgerDb>
     {
         public LedgerDb CreateDbContext() => new(new DbContextOptionsBuilder<LedgerDb>()
-            .UseNpgsql(connection, npgsql => npgsql.MigrationsHistoryTable(LedgerDb.MigrationsTable, LedgerDb.Schema)).Options);
+            // As the service configures it: retrying, so a write the retry strategy refuses is caught here.
+            .UseNpgsql(connection, npgsql => npgsql.MigrationsHistoryTable(LedgerDb.MigrationsTable, LedgerDb.Schema).EnableRetryOnFailure()).Options);
     }
 
     private static async Task<PostgresLedger?> Ledger()
