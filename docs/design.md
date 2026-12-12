@@ -78,8 +78,9 @@ that Resend, Gmail or RingCentral exist. Own repo, own Postgres database, one ke
   connects the customer. It is not an automated voice call.
 - **Queries:** communications by phone number or email address, filtered by channel, direction, dates and reference;
   one communication whole.
-- **Ingestion:** per Source, on a cursor: RingCentral texts and call log; the Gmail mailbox, inbox and sent. Polling
-  first; provider push later. First sync backfills three months.
+- **Ingestion:** per Source, on a cursor: RingCentral texts and call log; the Gmail mailbox, inbox and sent. Read in
+  rounds, and RingCentral's push (a text arrived, a call ended) brings the next read of that history forward; the
+  push carries no record of its own. First sync backfills three months.
 - **Provider callbacks:** Resend delivery, bounce, complaint and unsubscribe events update the communication and
   make suppressions.
 - **Events out:** `communication.received`, `message.delivered`, `message.failed`.

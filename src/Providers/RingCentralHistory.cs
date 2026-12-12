@@ -49,7 +49,7 @@ public sealed class RingCentralHistory(IHttpClientFactory clients, RingCentralSe
 
     /// <summary>Every enabled extension of the company, asked for at most every ten minutes. When the list itself
     /// is refused, the signed-in user's own extension alone: what could be read before can still be read.</summary>
-    private async Task<string[]> Extensions(CancellationToken ct)
+    public async Task<string[]> Extensions(CancellationToken ct)
     {
         if (_extensions is { } known && known.Until > clock.GetUtcNow()) return known.Ids;
         var ids = new List<string>();
