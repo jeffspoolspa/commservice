@@ -15,7 +15,8 @@ public record CommunicationView(
     Guid Id, Channel Channel, Direction Direction, Purpose? Purpose, Status Status, string From, string To,
     string? Subject, string Provider, string? ProviderId, string? Failure, string? Reason, string? Actor, string? Caller,
     IReadOnlyList<ReferenceView> References, DateTimeOffset OccurredAt, DateTimeOffset? SentAt,
-    DateTimeOffset? DeliveredAt, int? DurationSeconds, string? CallResult, string? RecordingId, string? Ring)
+    DateTimeOffset? DeliveredAt, int? DurationSeconds, string? CallResult, string? RecordingId, string? Ring,
+    CallProgress? CallProgress)
 {
     public static CommunicationView Of(Communication c)
     {
@@ -23,7 +24,7 @@ public record CommunicationView(
         return new(c.Id, c.Channel, c.Direction, c.Purpose, c.Status, c.From, c.To, (c.Content as EmailContent)?.Subject,
             c.Provider, c.ProviderId, c.Failure?.Code, c.Origin?.Reason, c.Origin?.Actor, c.Origin?.Caller,
             [.. c.References.Select(r => new ReferenceView(r.Kind, r.Id))], c.OccurredAt, c.SentAt, c.DeliveredAt,
-            call?.DurationSeconds, call?.Result, call?.RecordingId, call?.Ring);
+            call?.DurationSeconds, call?.Result, call?.RecordingId, call?.Ring, call?.Progress);
     }
 }
 

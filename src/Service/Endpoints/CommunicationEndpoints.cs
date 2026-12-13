@@ -16,8 +16,13 @@ public static class CommunicationEndpoints
         v1.MapPost("/emails", async (HttpContext http, SendEmail ask, Sender sender, CancellationToken ct) =>
             Answers.OfSend(await sender.Email(RequireCaller.Of(http), Answers.Key(http), ask, ct)));
 
-        v1.MapPost("/calls", async (HttpContext http, PlaceCall ask, Sender sender, CancellationToken ct) =>
-            Answers.OfSend(await sender.Call(RequireCaller.Of(http), Answers.Key(http), ask, ct)));
+        v1.MapPost("/calls", async (HttpContext http, PlaceCall ask, Sender sender, Service.Workers.CallWatchSignal watch, CancellationToken ct) =>
+        {
+            var placed = await sender.Call(RequireCaller.Of(http), Answers.Key(http), ask, ct);
+            // The call is followed from now, not from the watcher's next look.
+            watch.Wake();
+            return Answers.OfSend(placed);
+        });
 
         // A caller's webhooks: where it is told, the moment it happens, of what comes in and what changes.
         v1.MapPost("/webhooks", async (HttpContext http, AddWebhook ask, Application.Notifying.Subscribing subscribing,
@@ -110,7 +115,7 @@ public static class CommunicationEndpoints
         // RingCentral's webhook. No caller key: the call is RingCentral's when it carries the word we gave it. When
         // RingCentral is first told of our address it sends a token to be handed straight back, before it has the word.
         app.MapPost("/v1/hooks/ringcentral", async (HttpRequest request, HttpResponse response, Providers.RingCentralPush push,
-            Application.Ingesting.SyncSignal signal, CancellationToken ct) =>
+            Application.Ingesting.SyncSignal signal, Service.Workers.CallWatchSignal watch, CancellationToken ct) =>
         {
             if (request.Headers["Validation-Token"].ToString() is { Length: > 0 and <= 200 } validation
                 && validation.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.' or '~' or '+' or '/' or '='))
@@ -127,7 +132,12 @@ public static class CommunicationEndpoints
                 case Providers.PushKind.Texts:
                     signal.Ask(Application.Ingesting.Quick.Texts, TimeSpan.FromSeconds(1));
                     return Results.Json(new { taken = "texts" });
+                case Providers.PushKind.CallMoved:
+                    // Some call got further. If it is one we placed, the watcher asks where it is now.
+                    watch.Wake();
+                    return Results.Json(new { taken = "call" });
                 case Providers.PushKind.CallEnded:
+                    watch.Wake();
                     // The call log takes a little while to hold a call that has just ended, so it is read twice.
                     signal.Ask(Application.Ingesting.Quick.Calls, TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(75));
                     return Results.Json(new { taken = "calls" });

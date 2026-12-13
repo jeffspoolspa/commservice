@@ -76,7 +76,7 @@ One communication whole:
     "status": "sent", "from": "…", "to": "pat@example.com", "subject": "Your invoice", "provider": "resend",
     "providerId": "…", "failure": null, "reason": "invoice_sent", "actor": "…", "caller": "…",
     "references": [{ "kind": "invoice", "id": "INV-1" }], "occurredAt": "…", "sentAt": "…", "deliveredAt": null,
-    "durationSeconds": null, "callResult": null, "recordingId": null, "ring": null },
+    "durationSeconds": null, "callResult": null, "recordingId": null, "ring": null, "callProgress": null },
   "html": "<p>…</p>", "text": null, "body": null, "cc": [], "bcc": [], "replyTo": "…", "fromName": "…",
   "providerDetail": null }
 ```
@@ -90,6 +90,22 @@ One communication whole:
 | `requested`, `sent`, `delivered`, `failed`, `unconfirmed` | Something we sent, or a text sent from the carrier's own app. `delivered` and a `failed` with `not_delivered` come from the carrier's record, minutes after the send. |
 | `received` | A text or an email that came in. |
 | `answered`, `missed`, `voicemail` | A call, either direction. `callResult` is the carrier's own word for how it ended, `durationSeconds` its length, `recordingId` the carrier's id of the recording when there is one. |
+
+A call placed through `POST /v1/calls` is `sent` from the moment the carrier takes it until the carrier's log says
+how it went. While it is `sent`, `callProgress` says how far it has got, a few seconds behind the call:
+
+| `callProgress` | |
+|---|---|
+| `null` | Just placed, or a call this service did not place. |
+| `ringingFirst` | The carrier is reaching the phone rung first (`ring`). |
+| `ringingTo` | That phone answered; the carrier is reaching `to`. |
+| `connected` | Both answered. |
+| `ended` | Over. When a phone was not reached, `callResult` is the carrier's word for why (`NoAnswer`, `Busy`, `Rejected`, …). |
+
+It only moves forward, and each move is a `communication.updated` notice. The carrier can stop reporting a call's
+progress while the call is still going on; `callProgress` then stays where it was. Either way the log settles the
+call shortly after it ends: `status` becomes `answered`, `missed` or `voicemail`, `callProgress` `ended`, and
+`durationSeconds`, `callResult` and `recordingId` are the log's.
 
 Mail read from the mailbox has `provider` `gmail`: `received` when it came in, `sent` when it was sent from the
 mailbox or is the team's copy of an email one of our sender addresses sent. Its `from` and `to` are the addresses,
@@ -232,7 +248,7 @@ webhooks per caller. `GET /v1/webhooks` lists the caller's own (no secrets); `DE
 |---|---|
 | `communication.received` | A text, an email or a call came in. |
 | `communication.recorded` | Something of ours that this service was not asked to send was found at a provider: a text typed in the carrier's app, a call a desk placed, mail sent from the mailbox. |
-| `communication.updated` | A communication's status moved: `delivered`, `failed`, `answered`, `missed`, `voicemail`. The move a send's own answer already told its caller is not repeated. |
+| `communication.updated` | A communication's status moved: `delivered`, `failed`, `answered`, `missed`, `voicemail`. Or a call placed through this service got further (`callProgress`). The move a send's own answer already told its caller is not repeated. |
 | `call.transcribed` | A call has its transcript. |
 | `call.digested` | A call has its digest. |
 

@@ -11,7 +11,7 @@ public static class Notice
     /// <summary>Something of ours that nobody asked this service to send was found at a provider (a text typed in
     /// the carrier's app, a call a desk placed, mail sent from the mailbox).</summary>
     public const string Recorded = "communication.recorded";
-    /// <summary>A communication's status moved: delivered, failed, answered, missed.</summary>
+    /// <summary>A communication's status moved: delivered, failed, answered, missed. Or a call we placed got further.</summary>
     public const string Updated = "communication.updated";
     public const string Transcribed = "call.transcribed";
     public const string Digested = "call.digested";
@@ -29,7 +29,9 @@ public static class Notice
     {
         if (at - now.OccurredAt > Fresh) return null;
         if (was is null) return now.Status == Status.Requested ? null : now.Direction == Direction.Inbound ? Received : Recorded;
-        return was.Status == now.Status || was.Status == Status.Requested ? null : Updated;
+        if (was.Status == Status.Requested) return null;
+        // A call we placed is also told of as it moves on: ringing, connected, ended.
+        return was.Status != now.Status || (was.Content as CallContent)?.Progress != (now.Content as CallContent)?.Progress ? Updated : null;
     }
 
     /// <summary>What to say when a call gained its transcript or digest; null when the call is old.</summary>

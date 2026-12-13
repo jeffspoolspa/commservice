@@ -8,7 +8,8 @@ using Microsoft.Extensions.Options;
 namespace Providers;
 
 /// <summary>What a call to our RingCentral address was.</summary>
-public enum PushKind { NotConfigured, NotAuthentic, Texts, CallEnded, Ignored }
+/// <summary><see cref="CallMoved"/>: a call got further and is not over; <see cref="CallEnded"/>: one is over.</summary>
+public enum PushKind { NotConfigured, NotAuthentic, Texts, CallMoved, CallEnded, Ignored }
 
 /// <summary>
 /// RingCentral telling us at once that a text arrived or a call ended, so the history is read then and not at the
@@ -40,13 +41,13 @@ public sealed class RingCentralPush(IHttpClientFactory clients, RingCentralSessi
             if (root.ValueKind != JsonValueKind.Object || Word(root, "event") is not { } about) return PushKind.Ignored;
             if (about.Contains("/message-store", StringComparison.Ordinal)) return PushKind.Texts;
             if (!about.Contains("/telephony/sessions", StringComparison.Ordinal)) return PushKind.Ignored;
-            // A call is in the call log only once it is over; its earlier steps are nothing to read yet.
+            // A call is in the call log only once it is over; its earlier steps are nothing to read there yet.
             return root.TryGetProperty("body", out var session_) && session_.ValueKind == JsonValueKind.Object
                 && session_.TryGetProperty("parties", out var parties) && parties.ValueKind == JsonValueKind.Array
                 && parties.EnumerateArray().Any(party => party.ValueKind == JsonValueKind.Object
                     && party.TryGetProperty("status", out var status) && status.ValueKind == JsonValueKind.Object
                     && string.Equals(Word(status, "code"), "Disconnected", StringComparison.OrdinalIgnoreCase))
-                ? PushKind.CallEnded : PushKind.Ignored;
+                ? PushKind.CallEnded : PushKind.CallMoved;
         }
         catch (JsonException) { return PushKind.Ignored; }
     }

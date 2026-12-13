@@ -93,6 +93,10 @@ namespace Ledger.Migrations
                         .HasColumnType("text")
                         .HasColumnName("body_text");
 
+                    b.Property<string>("CallProgress")
+                        .HasColumnType("text")
+                        .HasColumnName("call_progress");
+
                     b.Property<string>("CallResult")
                         .HasColumnType("text")
                         .HasColumnName("call_result");

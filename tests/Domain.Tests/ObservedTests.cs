@@ -209,4 +209,31 @@ public class ObservedTests
         Assert.Equal(("", Direction.Inbound), (mail.To, mail.Direction));
         Assert.Equal(["kim@example.com"], ((EmailContent)mail.Content!).Cc);
     }
+
+    [Fact]
+    public void A_placed_call_only_moves_forward_and_only_until_the_log_says_how_it_went()
+    {
+        var asked = Outbound.Call(Guid.NewGuid(), new Origin("billing-app", "c1", "h", "pat", null), Purpose.Transactional,
+            new SenderBook(null, null, "+19125550100", "+19125550111"), "9125550142", null, [], Noon);
+        Assert.Null(asked.Progressed(CallProgress.RingingFirst, null));          // not yet taken by the carrier
+
+        var placed = asked.Settled(new ProviderAnswer(ProviderOutcome.Accepted, "ringout:1"), Noon);
+        var connected = placed.Progressed(CallProgress.Connected, null)!;
+        Assert.Equal((Status.Sent, CallProgress.Connected), (connected.Status, ((CallContent)connected.Content).Progress));
+        Assert.Null(connected.Progressed(CallProgress.RingingTo, null));
+        Assert.Null(connected.Progressed(CallProgress.Connected, null));
+
+        // An end the carrier gave a word for keeps the word until the log gives its own.
+        var unanswered = (CallContent)placed.Progressed(CallProgress.Ended, "NoAnswer")!.Content;
+        Assert.Equal((CallProgress.Ended, "NoAnswer"), (unanswered.Progress, unanswered.Result));
+
+        // Still the placed call for the log to find, and over once the log holds it.
+        var seen = new CallSeen("L-1", Direction.Outbound, "+19125550100", "(912) 555-0142", Noon.AddMinutes(2), 60, "Call connected");
+        Assert.True(Observed.IsPlaced(connected, seen));
+        var went = Observed.Placed(connected, seen);
+        Assert.Equal((Status.Answered, CallProgress.Ended, "Call connected"), (went.Status, ((CallContent)went.Content).Progress, ((CallContent)went.Content).Result));
+        Assert.Null(went.Progressed(CallProgress.Ended, null));
+        // A call nobody followed gains no progress from the log.
+        Assert.Null(((CallContent)Observed.Placed(placed, seen).Content).Progress);
+    }
 }

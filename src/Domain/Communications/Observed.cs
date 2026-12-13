@@ -148,7 +148,9 @@ public static class Observed
     {
         var fresh = Call(held.Id, seen);
         // The staff phone we rang first is ours to remember; the log does not carry it.
-        var content = (CallContent)fresh.Content with { Ring = (held.Content as CallContent)?.Ring };
+        // A call the log holds is over, so one whose progress we followed has ended.
+        var was = held.Content as CallContent;
+        var content = (CallContent)fresh.Content with { Ring = was?.Ring, Progress = was?.Progress is null ? null : CallProgress.Ended };
         return held.Status == fresh.Status && Equals(held.Content, content) ? null
             : held with { Status = fresh.Status, Content = content };
     }

@@ -52,7 +52,13 @@ public sealed record TextContent(string Body) : Content;
 
 /// <summary>A call: how long it lasted, the carrier's own word for how it ended, and its recording when there is
 /// one. <see cref="Ring"/> is the staff phone rung first, for a call we placed.</summary>
-public sealed record CallContent(int DurationSeconds, string? Result, string? RecordingId, string? Ring = null) : Content;
+public sealed record CallContent(int DurationSeconds, string? Result, string? RecordingId, string? Ring = null,
+    CallProgress? Progress = null) : Content;
+
+/// <summary>How far a call we placed has got, as the carrier says while the call is going on: it rings the phone
+/// we asked it to ring first, then the one we are calling, the two are connected, and it is over. It only moves
+/// forward. How the call went (answered, missed) is the carrier's log's to say, once it is over.</summary>
+public enum CallProgress { RingingFirst, RingingTo, Connected, Ended }
 
 /// <summary>Who asked for a send and under which key. The key makes a repeated request one communication.</summary>
 public sealed record Origin(string Caller, string Key, string BodyHash, string Actor, string? Reason);
@@ -127,6 +133,16 @@ public sealed record Communication
     /// <summary>Asked of the provider again, under the same key (<see cref="Sends.Of"/> says when that is safe).</summary>
     public Communication Restarted(DateTimeOffset at) =>
         this with { Status = Status.Requested, AttemptedAt = at, Failure = null };
+
+    /// <summary>The call we placed, moved on to where the carrier says it has got; null when that is no news.
+    /// Only a call still Sent moves: once the log has said how it went, that stands. It never moves back.
+    /// <paramref name="word"/> is the carrier's word for an end, kept until the log gives its own.</summary>
+    public Communication? Progressed(CallProgress to, string? word)
+    {
+        if (Channel != Channel.Call || Direction != Direction.Outbound || Status != Status.Sent || Content is not CallContent call) return null;
+        if (call.Progress is { } at && to <= at) return null;
+        return this with { Content = call with { Progress = to, Result = to == CallProgress.Ended ? word ?? call.Result : call.Result } };
+    }
 
     /// <summary>In flight too long for an answer to be coming, and not safe to ask again.</summary>
     public Communication Abandoned()

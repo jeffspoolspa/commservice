@@ -65,4 +65,17 @@ public class NoticeTests
         Assert.True(all.Wants(Notice.Updated));
         Assert.False((all with { Events = [Notice.Received] }).Wants(Notice.Updated));
     }
+
+    [Fact]
+    public void A_placed_call_getting_further_is_told_of_though_its_status_stands()
+    {
+        var placed = Outbound.Call(Guid.NewGuid(), new Origin("billing-app", "c1", "h", "pat", null), Purpose.Transactional,
+            new Domain.Senders.SenderBook(null, null, "+19125550100", "+19125550111"), "9125550142", null, [], Noon)
+            .Settled(new ProviderAnswer(ProviderOutcome.Accepted, "ringout:1"), Noon);
+        var ringing = placed.Progressed(CallProgress.RingingFirst, null)!;
+
+        Assert.Equal(Notice.Updated, Notice.Of(placed, ringing, Noon));
+        Assert.Equal(Notice.Updated, Notice.Of(ringing, ringing.Progressed(CallProgress.Connected, null)!, Noon));
+        Assert.Null(Notice.Of(ringing, ringing, Noon));
+    }
 }
