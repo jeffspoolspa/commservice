@@ -46,6 +46,11 @@ internal sealed class MemoryLedger : ILedger
         Task.FromResult<IReadOnlyList<Communication>>([.. Held.Where(c => c is { Channel: Channel.Call, Direction: Direction.Outbound,
             Status: Status.Sent, Origin: not null } && c.To == to && c.OccurredAt >= since).OrderBy(c => c.OccurredAt)]);
 
+    public Task<IReadOnlyList<Communication>> CallsUnderWay(DateTimeOffset since, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<Communication>>([.. Held.Where(c => c is { Channel: Channel.Call, Direction: Direction.Outbound,
+            Status: Status.Sent, Origin: not null, ProviderId: not null } && c.OccurredAt >= since
+            && (c.Content as CallContent)?.Progress != CallProgress.Ended).OrderBy(c => c.OccurredAt)]);
+
     public Task<IReadOnlyList<Communication>> SentEmails(string to, DateTimeOffset from, DateTimeOffset until, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<Communication>>([.. Held.Where(c => c is { Channel: Channel.Email, Direction: Direction.Outbound,
             Origin: not null } && c.To == to && c.OccurredAt >= from && c.OccurredAt <= until)]);
@@ -75,6 +80,16 @@ internal sealed class Provider : IEmailSender, ITextCarrier, ICallCarrier
     }
 
     public Task<ProviderAnswer> Place(Communication call, CancellationToken ct) => Send(call, ct);
+
+    /// <summary>Where each placed call has got, by the carrier's id; one not named cannot be told of just now.</summary>
+    public Dictionary<string, CallProgressSeen> Progresses { get; } = [];
+    public List<string> AskedProgress { get; } = [];
+
+    public Task<CallProgressSeen?> Progress(string providerId, CancellationToken ct)
+    {
+        AskedProgress.Add(providerId);
+        return Task.FromResult(Progresses.GetValueOrDefault(providerId));
+    }
 
     public Task<ProviderAnswer> Send(Communication text, CancellationToken ct)
     {

@@ -22,6 +22,18 @@ public interface ITextCarrier
 public interface ICallCarrier
 {
     Task<ProviderAnswer> Place(Communication call, CancellationToken ct);
+
+    /// <summary>Where a call we placed has got, by the id the carrier gave when it took the request. Null when the
+    /// carrier could not say just now; ask again later.</summary>
+    Task<CallProgressSeen?> Progress(string providerId, CancellationToken ct);
+}
+
+/// <summary>Where the carrier says a placed call has got. <see cref="Word"/> is its own word for an end that was
+/// not a hang-up after talking (nobody answered, busy), else null. A null <see cref="Progress"/> means the carrier
+/// no longer keeps this call's progress: that is not an end, only nothing more to ask.</summary>
+public sealed record CallProgressSeen(CallProgress? Progress, string? Word = null)
+{
+    public static readonly CallProgressSeen NoLongerKept = new((CallProgress?)null);
 }
 
 /// <summary>The carrier's own record of the texts on our line, sent and received.</summary>
@@ -99,6 +111,9 @@ public interface ILedger
     /// <summary>Calls we placed to this number since <paramref name="since"/> that nothing has yet said the outcome
     /// of, oldest first.</summary>
     Task<IReadOnlyList<Communication>> PlacedCalls(string to, DateTimeOffset since, CancellationToken ct);
+
+    /// <summary>The calls we placed since then that are not known to be over: still Sent, not yet Ended.</summary>
+    Task<IReadOnlyList<Communication>> CallsUnderWay(DateTimeOffset since, CancellationToken ct);
 
     /// <summary>Emails callers asked us to send to this address between the two moments.</summary>
     Task<IReadOnlyList<Communication>> SentEmails(string to, DateTimeOffset from, DateTimeOffset until, CancellationToken ct);

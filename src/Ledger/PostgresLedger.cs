@@ -54,7 +54,7 @@ public sealed class PostgresLedger(IDbContextFactory<LedgerDb> dbs, TimeProvider
         var attempted = Rows.Micros(was.AttemptedAt);
         var (code, detail, attemptedNow) = (now.Failure?.Code, now.Failure?.Detail, Rows.Micros(now.AttemptedAt));
         var call = now.Content as CallContent;
-        var (duration, result, recording) = (call?.DurationSeconds, call?.Result, call?.RecordingId);
+        var (duration, result, recording, progress) = (call?.DurationSeconds, call?.Result, call?.RecordingId, call?.Progress);
         // The move and its notice land together. The database is set to retry what a dropped connection breaks,
         // and a retried piece of work must hold its whole transaction, so it runs through that strategy.
         return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
@@ -72,6 +72,7 @@ public sealed class PostgresLedger(IDbContextFactory<LedgerDb> dbs, TimeProvider
                 .SetProperty(c => c.DurationSeconds, duration)
                 .SetProperty(c => c.CallResult, result)
                 .SetProperty(c => c.RecordingId, recording)
+                .SetProperty(c => c.CallProgress, progress)
                 .SetProperty(c => c.SentAt, now.SentAt)
                 .SetProperty(c => c.DeliveredAt, now.DeliveredAt), ct);
         if (moved == 1)
@@ -92,6 +93,18 @@ public sealed class PostgresLedger(IDbContextFactory<LedgerDb> dbs, TimeProvider
         var rows = await db.Communications.AsNoTracking().Include(c => c.References)
             .Where(c => c.Channel == Channel.Call && c.Direction == Direction.Outbound && c.Status == Status.Sent &&
                         c.Caller != null && c.ToAddress == to && c.OccurredAt >= from)
+            .OrderBy(c => c.OccurredAt).ThenBy(c => c.Seq).ToListAsync(ct);
+        return [.. rows.Select(Rows.ToDomain)];
+    }
+
+    public async Task<IReadOnlyList<Communication>> CallsUnderWay(DateTimeOffset since, CancellationToken ct)
+    {
+        await using var db = await dbs.CreateDbContextAsync(ct);
+        var from = since.ToUniversalTime();
+        var rows = await db.Communications.AsNoTracking().Include(c => c.References)
+            .Where(c => c.Channel == Channel.Call && c.Direction == Direction.Outbound && c.Status == Status.Sent &&
+                        c.Caller != null && c.ProviderId != null && c.OccurredAt >= from &&
+                        (c.CallProgress == null || c.CallProgress != CallProgress.Ended))
             .OrderBy(c => c.OccurredAt).ThenBy(c => c.Seq).ToListAsync(ct);
         return [.. rows.Select(Rows.ToDomain)];
     }
@@ -166,7 +179,7 @@ internal static class Rows
             Provider = c.Provider, ProviderId = c.ProviderId, FailureCode = c.Failure?.Code,
             ProviderDetail = c.Failure?.Detail, Caller = c.Origin?.Caller, IdempotencyKey = c.Origin?.Key,
             BodyHash = c.Origin?.BodyHash, Actor = c.Origin?.Actor, Reason = c.Origin?.Reason,
-            DurationSeconds = call?.DurationSeconds, CallResult = call?.Result, RecordingId = call?.RecordingId, RingFirst = call?.Ring,
+            DurationSeconds = call?.DurationSeconds, CallResult = call?.Result, RecordingId = call?.RecordingId, RingFirst = call?.Ring, CallProgress = call?.Progress,
             OccurredAt = Micros(c.OccurredAt), AttemptedAt = Micros(c.AttemptedAt),
             SentAt = c.SentAt, DeliveredAt = c.DeliveredAt,
             References = [.. c.References.Select(r => new ReferenceRow { CommunicationId = c.Id, Kind = r.Kind, RefId = r.Id })],
@@ -180,7 +193,7 @@ internal static class Rows
         Content = row.Channel switch
         {
             Channel.Email => new EmailContent(row.Subject ?? "", row.BodyHtml ?? "", row.BodyText, row.Cc, row.Bcc, row.ReplyTo, row.FromName),
-            Channel.Call => new CallContent(row.DurationSeconds ?? 0, row.CallResult, row.RecordingId, row.RingFirst),
+            Channel.Call => new CallContent(row.DurationSeconds ?? 0, row.CallResult, row.RecordingId, row.RingFirst, row.CallProgress),
             _ => new TextContent(row.BodyText ?? ""),
         },
         Status = row.Status, Provider = row.Provider, ProviderId = row.ProviderId,

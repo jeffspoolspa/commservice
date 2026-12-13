@@ -285,11 +285,19 @@ public class PostgresLedgerTests
         Assert.Equal((placed.Id, new CallContent(0, null, null, "+19125550111")), (found.Id, (CallContent)found.Content));
         Assert.Empty(await ledger.PlacedCalls(to, Noon.AddMinutes(1), default));
 
+        // Its progress is kept as it moves, and it stays the placed call the log will be matched to.
+        Assert.Contains(await ledger.CallsUnderWay(Noon.AddMinutes(-10), default), c => c.Id == placed.Id);
+        Assert.True(await ledger.Swap(found, found.Progressed(CallProgress.Connected, null)!, default));
+        found = Assert.Single(await ledger.PlacedCalls(to, Noon.AddMinutes(-10), default));
+        Assert.Equal(CallProgress.Connected, ((CallContent)found.Content).Progress);
+        Assert.Contains(await ledger.CallsUnderWay(Noon.AddMinutes(-10), default), c => c.Id == placed.Id);
+
         var logId = $"L-{Guid.NewGuid():N}";
         Assert.True(await ledger.Swap(found, Observed.Placed(found, new CallSeen(logId, Direction.Outbound, "+19125550100", to, Noon.AddMinutes(1), 90, "Call connected")), default));
         Assert.Empty(await ledger.PlacedCalls(to, Noon.AddMinutes(-10), default));
         var went = (await ledger.FindByProvider(Outbound.RingCentral, logId, default))!;
-        Assert.Equal((placed.Id, Status.Answered, new CallContent(90, "Call connected", null, "+19125550111")), (went.Id, went.Status, (CallContent)went.Content));
+        Assert.Equal((placed.Id, Status.Answered, new CallContent(90, "Call connected", null, "+19125550111", CallProgress.Ended)), (went.Id, went.Status, (CallContent)went.Content));
+        Assert.DoesNotContain(await ledger.CallsUnderWay(Noon.AddMinutes(-10), default), c => c.Id == placed.Id);
     }
 
     [Fact]

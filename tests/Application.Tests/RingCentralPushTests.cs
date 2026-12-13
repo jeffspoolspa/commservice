@@ -33,7 +33,7 @@ public class RingCentralPushTests
     [Theory]
     [InlineData("""{"event":"/restapi/v1.0/account/1/extension/2/message-store/instant?type=SMS","body":{"id":"9"}}""", PushKind.Texts)]
     [InlineData("""{"event":"/restapi/v1.0/account/1/telephony/sessions","body":{"parties":[{"status":{"code":"Disconnected"}}]}}""", PushKind.CallEnded)]
-    [InlineData("""{"event":"/restapi/v1.0/account/1/telephony/sessions","body":{"parties":[{"status":{"code":"Answered"}}]}}""", PushKind.Ignored)]
+    [InlineData("""{"event":"/restapi/v1.0/account/1/telephony/sessions","body":{"parties":[{"status":{"code":"Answered"}}]}}""", PushKind.CallMoved)]
     [InlineData("""{"event":"/restapi/v1.0/account/1/presence"}""", PushKind.Ignored)]
     [InlineData("not json", PushKind.Ignored)]
     public void A_call_is_read_for_its_kind_alone(string body, PushKind kind) =>

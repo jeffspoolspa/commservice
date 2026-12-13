@@ -57,6 +57,10 @@ builder.Services.AddHttpClient(GmailMailbox.Client, client => client.Timeout = T
 builder.Services.AddSingleton<ISources, PostgresSources>();
 builder.Services.AddSingleton<Ingestion>();
 builder.Services.AddSingleton<SyncSignal>();
+builder.Services.AddSingleton<Application.Calling.CallWatching>();
+builder.Services.AddSingleton<CallWatchSignal>();
+builder.Services.Configure<CallWatchSettings>(builder.Configuration.GetSection(CallWatchSettings.Section));
+builder.Services.AddHostedService<CallWatchWorker>();
 builder.Services.AddSingleton<RingCentralPush>();
 builder.Services.Configure<PushSettings>(builder.Configuration.GetSection(PushSettings.Section));
 builder.Services.AddHostedService<PushWorker>();

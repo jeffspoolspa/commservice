@@ -20,6 +20,7 @@
     "Resend": { "Inbox": "quotes@jeffspoolspasales.com" }
   },
   "Ingestion": { "Enabled": true, "Mailbox": true, "EveryMinutes": 5 },
+  "CallWatch": { "Enabled": true, "EverySeconds": 3 },
   "Push": { "Enabled": true, "Address": "https://commsservice-production.up.railway.app/v1/hooks/ringcentral" },
   "Transcription": { "Enabled": true, "PerRound": 8, "Together": 4, "EveryMinutes": 1 },
   "Digest": {

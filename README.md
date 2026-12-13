@@ -29,6 +29,9 @@ and `Providers__RingCentral__HookToken`, a word of our own making it sends back 
 call only brings the next read forward: a text is held within seconds and a call shortly after it ends, instead of
 at the next round. Without it nothing is lost; the rounds still read everything.
 
+A call placed through the service is followed while it is going on (`CallWatch` in `settings.json`): RingCentral is
+asked every few seconds where the call has got, and that is held as its `callProgress`.
+
 Reading RingCentral's texts and call log is off until `Ingestion__Enabled=true`, and reading the mailbox until
 `Ingestion__Mailbox=true` (with `Providers__Gmail__Mailbox`, `__ServiceAccountEmail`, `__PrivateKey`); then they run
 every `Ingestion__EveryMinutes` (5). The first read goes back three months. An inbox Resend keeps for us
