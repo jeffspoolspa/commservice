@@ -24,6 +24,11 @@ not set leaves that kind of send refused; one that is set but is not an address 
 What is not a secret (senders, the mailbox address, the ingestion switches) is kept in `src/Service/settings.json`
 and changed by a merge; only keys, tokens and passwords are variables. A variable still wins over the file.
 
+RingCentral is asked to call `/v1/hooks/ringcentral` when a text arrives or a call ends (`Push` in `settings.json`,
+and `Providers__RingCentral__HookToken`, a word of our own making it sends back so we know the call is its). Each
+call only brings the next read forward: a text is held within seconds and a call shortly after it ends, instead of
+at the next round. Without it nothing is lost; the rounds still read everything.
+
 Reading RingCentral's texts and call log is off until `Ingestion__Enabled=true`, and reading the mailbox until
 `Ingestion__Mailbox=true` (with `Providers__Gmail__Mailbox`, `__ServiceAccountEmail`, `__PrivateKey`); then they run
 every `Ingestion__EveryMinutes` (5). The first read goes back three months. An inbox Resend keeps for us

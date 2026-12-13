@@ -55,6 +55,9 @@ public sealed class RingCentralOptions
     public string? ClientSecret { get; set; }
     /// <summary>The JWT of the RingCentral user that owns the line texts go from.</summary>
     public string? Jwt { get; set; }
+    /// <summary>A word of our own making that RingCentral sends back with each call to <c>/v1/hooks/ringcentral</c>,
+    /// so we know the call is its. Without it RingCentral is not asked to call us.</summary>
+    public string? HookToken { get; set; }
     public string Server { get; set; } = "https://platform.ringcentral.com";
 }
 

@@ -105,7 +105,36 @@ public static class CommunicationEndpoints
 
     /// <summary>Resend's webhook. No caller key: the call is Resend's when its signature says so. Any 2xx tells
     /// Resend it arrived; anything else and it calls again later.</summary>
-    public static void MapHooks(WebApplication app) =>
+    public static void MapHooks(WebApplication app)
+    {
+        // RingCentral's webhook. No caller key: the call is RingCentral's when it carries the word we gave it. When
+        // RingCentral is first told of our address it sends a token to be handed straight back, before it has the word.
+        app.MapPost("/v1/hooks/ringcentral", async (HttpRequest request, HttpResponse response, Providers.RingCentralPush push,
+            Application.Ingesting.SyncSignal signal, CancellationToken ct) =>
+        {
+            if (request.Headers["Validation-Token"].ToString() is { Length: > 0 and <= 200 } validation
+                && validation.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.' or '~' or '+' or '/' or '='))
+            {
+                response.Headers["Validation-Token"] = validation;
+                return Results.Ok();
+            }
+            using var reader = new StreamReader(request.Body);
+            var body = await reader.ReadToEndAsync(ct);
+            switch (push.Read(body, request.Headers["Verification-Token"]))
+            {
+                case Providers.PushKind.NotConfigured: return Results.Problem("push is not configured", statusCode: 503);
+                case Providers.PushKind.NotAuthentic: return Results.Problem("not from the carrier", statusCode: 401);
+                case Providers.PushKind.Texts:
+                    signal.Ask(Application.Ingesting.Quick.Texts, TimeSpan.FromSeconds(1));
+                    return Results.Json(new { taken = "texts" });
+                case Providers.PushKind.CallEnded:
+                    // The call log takes a little while to hold a call that has just ended, so it is read twice.
+                    signal.Ask(Application.Ingesting.Quick.Calls, TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(75));
+                    return Results.Json(new { taken = "calls" });
+                default: return Results.Json(new { taken = "ignored" });
+            }
+        });
+
         app.MapPost("/v1/hooks/resend", async (HttpRequest request, Providers.ResendCallbacks callbacks,
             Application.Callbacks.EmailReports reports, CancellationToken ct) =>
         {
@@ -122,6 +151,7 @@ public static class CommunicationEndpoints
                     return Results.Json(new { taken = outcome.ToString().ToLowerInvariant() });
             }
         });
+    }
 
     /// <summary>An absent word is no filter; a word that is not one of the enum's names is refused (a number is not a name).</summary>
     private static bool Word<TEnum>(string? word, out TEnum? value) where TEnum : struct, Enum
