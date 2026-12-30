@@ -32,6 +32,53 @@ public class SenderTests
         Assert.Equal(sent, Assert.Single(_ledger.Held));
     }
 
+    private Communication Arrived(MailThread? thread)
+    {
+        var mail = Observed.Mail(Guid.NewGuid(), new MailSeen("g-1", false, "pat@example.com", null, ["billing@example.com"], [],
+            "A question", null, "Hi", Noon, thread), new HashSet<string>());
+        _ledger.Held.Add(mail);
+        return mail;
+    }
+
+    [Fact]
+    public async Task An_email_that_answers_one_we_hold_goes_in_its_thread()
+    {
+        var mail = Arrived(new("<b@x>", ["<a@x>"]));
+        var sent = (await _sender.Email("billing-app", "k1", Invoice with { InReplyTo = mail.Id }, default)).Value;
+
+        Assert.Equal(Status.Sent, sent.Status);
+        Assert.Equal(["<a@x>", "<b@x>"], ((EmailContent)Assert.Single(_provider.Asked).Content).Thread!.Answers);
+    }
+
+    [Fact]
+    public async Task An_answer_to_an_email_whose_id_is_not_known_still_goes_as_a_new_email()
+    {
+        var mail = Arrived(null);
+        await _sender.Email("billing-app", "k1", Invoice with { InReplyTo = mail.Id }, default);
+        Assert.Null(((EmailContent)Assert.Single(_provider.Asked).Content).Thread);
+    }
+
+    [Fact]
+    public async Task An_answer_to_what_is_not_an_email_we_hold_is_refused_and_records_nothing()
+    {
+        var text = (await _sender.Text("billing-app", "k1", Reminder, default)).Value;
+        Assert.Equal("invalid_request", (await _sender.Email("billing-app", "k2", Invoice with { InReplyTo = text.Id }, default)).Error.Code);
+        Assert.Equal("invalid_request", (await _sender.Email("billing-app", "k3", Invoice with { InReplyTo = Guid.NewGuid() }, default)).Error.Code);
+        Assert.Single(_ledger.Held);
+    }
+
+    [Fact]
+    public async Task The_same_key_answering_another_email_is_another_send()
+    {
+        var mail = Arrived(null);
+        await _sender.Email("billing-app", "k1", Invoice, default);
+        Assert.Equal("idempotency_mismatch", (await _sender.Email("billing-app", "k1", Invoice with { InReplyTo = mail.Id }, default)).Error.Code);
+    }
+
+    [Fact]
+    public void An_email_that_answers_nothing_keeps_the_hash_it_had_before_answers_so_a_repeat_is_still_a_repeat() =>
+        Assert.StartsWith("bd298e5e6d144645141b4601ad8123a04f72c5483", Sender.Hash("email", new SendEmail("pat@example.com", "Your invoice", "<p>Hi</p>", Purpose.Transactional)));
+
     [Fact]
     public async Task The_same_key_again_answers_from_the_record_and_sends_nothing()
     {

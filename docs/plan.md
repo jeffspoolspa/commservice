@@ -28,6 +28,9 @@
      `Providers__Gmail__Mailbox`, `__ServiceAccountEmail`, `__PrivateKey` and `Ingestion__Mailbox=true`.
    - The mailbox's copy of an email this service sent is recognised by recipient, subject and time (ten minutes),
      not by its Message-ID; Resend gives that id only in its callbacks.
+   - 3c, built: an email read from a mailbox keeps its Message-ID and those before it, and a send can name the email
+     it answers (`inReplyTo`), so the answer lands in the same thread. Mail read before this has none, and is
+     answered with a new email. To confirm with one real reply: that Resend passes the two headers on unchanged.
    - To confirm on the real account: whether a bounce report says which recipient bounced. Until then an email
      with a cc or a blind copy takes only a delivery from a report, and nobody on it is suppressed.
 4. **Calls out and events.**

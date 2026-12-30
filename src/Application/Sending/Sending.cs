@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Application.Abstractions;
 using Domain.Communications;
 using Domain.Contacts;
@@ -23,7 +24,9 @@ public sealed record PlaceCall(
 
 public sealed record SendEmail(
     string? To, string? Subject, string? Html, Purpose? Purpose, string? Text = null, IReadOnlyList<string>? Cc = null,
-    string? Reason = null, string? Actor = null, IReadOnlyList<ReferenceAsk>? References = null);
+    string? Reason = null, string? Actor = null, IReadOnlyList<ReferenceAsk>? References = null,
+    // Left out of the hash when absent, so a send recorded before this existed is still the same send on a repeat.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? InReplyTo = null);
 
 /// <summary>
 /// Every send runs through here: recorded under the caller's key before any provider is asked, answered from the
@@ -76,11 +79,18 @@ public sealed class Sender(ILedger ledger, ISuppressions suppressions, IEmailSen
             if (address.IsFailure) return Result.Failure<Communication>(Errors.Invalid("a cc address is not an address"));
             cc.Add(address.Value);
         }
+        MailThread? thread = null;
+        if (ask.InReplyTo is { } answered)
+        {
+            if ((await ledger.Find(answered, ct))?.Content is not EmailContent email)
+                return Result.Failure<Communication>(Errors.Invalid("inReplyTo is not the id of an email"));
+            thread = email.Thread?.Answer();
+        }
 
         var now = clock.GetUtcNow();
         var origin = new Origin(caller, key, Hash("email", ask), Actor(ask.Actor, caller), ask.Reason);
         var fresh = Outbound.Email(Guid.CreateVersion7(now), origin, purpose, senders, ask.To, ask.Subject,
-            ask.Html, ask.Text, cc, references.Value, now);
+            ask.Html, ask.Text, cc, references.Value, now, thread);
         return await Run(fresh, email => emails.Send(email, Sends.ProviderKey(caller, key), ct), ct);
     }
 

@@ -57,6 +57,8 @@ public sealed class LedgerDb(DbContextOptions<LedgerDb> options) : DbContext(opt
             e.Property(c => c.BodyText).HasColumnName("body_text");
             e.Property(c => c.Cc).HasColumnName("cc");
             e.Property(c => c.Bcc).HasColumnName("bcc");
+            e.Property(c => c.MessageId).HasColumnName("message_id");
+            e.Property(c => c.Answers).HasColumnName("answers");
             e.Property(c => c.Provider).HasColumnName("provider");
             e.Property(c => c.ProviderId).HasColumnName("provider_id");
             e.Property(c => c.FailureCode).HasColumnName("failure_code");
@@ -205,6 +207,10 @@ public sealed class CommunicationRow
     public string? BodyText { get; set; }
     public string[] Cc { get; set; } = [];
     public string[] Bcc { get; set; } = [];
+    /// <summary>An email's own id among mail programs, and the ids of the emails before it in its thread. Null when
+    /// it answers none we know of.</summary>
+    public string? MessageId { get; set; }
+    public string[]? Answers { get; set; }
     public required string Provider { get; set; }
     public string? ProviderId { get; set; }
     public string? FailureCode { get; set; }

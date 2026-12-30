@@ -50,6 +50,17 @@ public class GmailMailboxTests
             (seen.ProviderId, seen.InSent, seen.From, seen.FromName, seen.Subject, seen.Html, seen.Text, seen.At));
         Assert.Equal(["inbox@example.com", "sam@example.com"], seen.To);
         Assert.Equal(["kim@example.com"], seen.Cc);
+        Assert.Equal("<abc@mail.example.com>", seen.Thread!.MessageId);
+        Assert.Empty(seen.Thread.Answers);
+    }
+
+    [Fact]
+    public void A_reply_says_what_it_answers()
+    {
+        var reply = Message("m-1").Replace("""{"name":"Message-ID",""", """
+            {"name":"In-Reply-To","value":"<two@x>"},{"name":"References","value":"<one@x> <two@x>"},{"name":"Message-Id",
+            """);
+        Assert.Equal(["<one@x>", "<two@x>"], GmailMailbox.Message(JsonDocument.Parse(reply).RootElement)!.Thread!.Answers);
     }
 
     [Theory]

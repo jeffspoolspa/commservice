@@ -28,6 +28,11 @@ One key is one communication: repeating a request never sends a second message.
 - `reason` is the caller's label for why (the log is filtered by it). `actor` is who asked; the caller's name when
   absent. `references` are the caller's own tags: a kind (lower-case letters, digits, underscores) and an id. They are
   stored and filtered by, never interpreted.
+- `inReplyTo` (emails, optional) is the id of the communication this email answers. The email then lands in that
+  one's thread in the recipient's mail program. Use the same subject, with `Re: ` before it: some programs start a
+  new thread when the subject changes. An email whose own Message-ID the service does not hold (one it sent itself,
+  or one read before it kept them) cannot be threaded onto; the answer still goes, as a new email. 400
+  `invalid_request` when the id is not an email's.
 - The service renders nothing. `html`, `text` and `body` go as given.
 
 ### `POST /v1/calls`

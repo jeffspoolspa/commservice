@@ -37,6 +37,11 @@ public sealed class ResendEmailSender(IHttpClientFactory clients, IOptionsMonito
                 subject = content.Subject,
                 html = content.Html,
                 text = content.Text,
+                headers = content.Thread is { Answers.Count: > 0 } thread ? new Dictionary<string, string>
+                {
+                    ["In-Reply-To"] = thread.Answers[^1],
+                    ["References"] = string.Join(' ', thread.Answers),
+                } : null,
             }, options: Json),
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", settings.Resend.ApiKey);

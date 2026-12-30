@@ -72,6 +72,10 @@ namespace Ledger.Migrations
                         .HasColumnType("text")
                         .HasColumnName("actor");
 
+                    b.PrimitiveCollection<string[]>("Answers")
+                        .HasColumnType("text[]")
+                        .HasColumnName("answers");
+
                     b.Property<DateTimeOffset>("AttemptedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("attempted_at");
@@ -144,6 +148,10 @@ namespace Ledger.Migrations
                     b.Property<string>("IdempotencyKey")
                         .HasColumnType("text")
                         .HasColumnName("idempotency_key");
+
+                    b.Property<string>("MessageId")
+                        .HasColumnType("text")
+                        .HasColumnName("message_id");
 
                     b.Property<DateTimeOffset>("OccurredAt")
                         .HasColumnType("timestamp with time zone")
