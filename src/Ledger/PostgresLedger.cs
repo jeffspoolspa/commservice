@@ -176,6 +176,7 @@ internal static class Rows
             Subject = email?.Subject, BodyHtml = email?.Html,
             BodyText = email is not null ? email.Text : (c.Content as TextContent)?.Body,
             Cc = [.. email?.Cc ?? []], Bcc = [.. email?.Bcc ?? []],
+            MessageId = email?.Thread?.MessageId, Answers = email?.Thread is { Answers.Count: > 0 } thread ? [.. thread.Answers] : null,
             Provider = c.Provider, ProviderId = c.ProviderId, FailureCode = c.Failure?.Code,
             ProviderDetail = c.Failure?.Detail, Caller = c.Origin?.Caller, IdempotencyKey = c.Origin?.Key,
             BodyHash = c.Origin?.BodyHash, Actor = c.Origin?.Actor, Reason = c.Origin?.Reason,
@@ -192,7 +193,8 @@ internal static class Rows
         From = row.FromAddress, To = row.ToAddress,
         Content = row.Channel switch
         {
-            Channel.Email => new EmailContent(row.Subject ?? "", row.BodyHtml ?? "", row.BodyText, row.Cc, row.Bcc, row.ReplyTo, row.FromName),
+            Channel.Email => new EmailContent(row.Subject ?? "", row.BodyHtml ?? "", row.BodyText, row.Cc, row.Bcc, row.ReplyTo, row.FromName,
+                row.MessageId is null && row.Answers is null ? null : new MailThread(row.MessageId, row.Answers ?? [])),
             Channel.Call => new CallContent(row.DurationSeconds ?? 0, row.CallResult, row.RecordingId, row.RingFirst, row.CallProgress),
             _ => new TextContent(row.BodyText ?? ""),
         },

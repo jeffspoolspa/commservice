@@ -72,7 +72,9 @@ public sealed class ResendInbox(IHttpClientFactory clients, IOptionsMonitor<Prov
         return new MailSeen(id, outbound, from?.Address ?? (outbound ? inbox : null), string.IsNullOrWhiteSpace(from?.DisplayName) ? null : from!.DisplayName,
             [.. People(email, "to").Select(p => p.Address)], [.. People(email, "cc").Select(p => p.Address)],
             Word(email, "subject") ?? "", Word(email, "html") is { Length: > 0 } html ? html : null,
-            Word(email, "text") is { Length: > 0 } text ? text : null, at);
+            Word(email, "text") is { Length: > 0 } text ? text : null, at,
+            // Resend gives the email's own id here, not the ids of those before it.
+            MailThread.Seen(Word(email, "message_id"), null, null));
     }
 
     /// <summary>The people of a field that is one address, or a list of them, each "pat@example.com" or

@@ -47,6 +47,19 @@ public class ProviderTests
         Assert.Equal("billing@example.com", sent.GetProperty("bcc")[0].GetString());
         Assert.Equal("billing@example.com", sent.GetProperty("reply_to").GetString());
         Assert.False(sent.TryGetProperty("text", out _));     // no text part given, none sent
+        Assert.False(sent.TryGetProperty("headers", out _));  // it answers nothing
+    }
+
+    [Fact]
+    public async Task An_answer_tells_mail_programs_which_email_it_answers()
+    {
+        var wire = new Wire((_, _) => Wire.Json(200, """{"id":"re-123"}"""));
+        var email = Email();
+        email = email with { Content = (EmailContent)email.Content with { Thread = new(null, ["<a@x>", "<b@x>"]) } };
+        await new ResendEmailSender(wire, new Monitor<ProviderOptions>(Configured())).Send(email, "pk-1", default);
+
+        var headers = JsonDocument.Parse(Assert.Single(wire.Sent).Body).RootElement.GetProperty("headers");
+        Assert.Equal(("<b@x>", "<a@x> <b@x>"), (headers.GetProperty("In-Reply-To").GetString(), headers.GetProperty("References").GetString()));
     }
 
     [Theory]

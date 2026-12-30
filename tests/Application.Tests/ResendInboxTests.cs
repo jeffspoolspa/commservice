@@ -32,7 +32,7 @@ public class ResendInboxTests
             "/inboxes/quotes%40example.com/threads/t-1/emails?limit=100" => Wire.Json(200, """
                 {"object":"list","has_more":false,"data":[
                   {"id":"e-0","direction":"inbound","from":"pat@example.com","to":["quotes@example.com"],"subject":"Old","text":"x","received_at":"2026-12-01T09:00:00Z"},
-                  {"id":"e-1","direction":"inbound","from":"Pat Doe <Pat@Example.com>","to":["quotes@example.com"],"cc":["sam@example.com"],"subject":"A quote?","html":"<p>Hi</p>","text":"Hi","received_at":"2026-12-10T09:00:00Z"},
+                  {"id":"e-1","message_id":"<e1@mail.example.com>","direction":"inbound","from":"Pat Doe <Pat@Example.com>","to":["quotes@example.com"],"cc":["sam@example.com"],"subject":"A quote?","html":"<p>Hi</p>","text":"Hi","received_at":"2026-12-10T09:00:00Z"},
                   {"id":"e-2","direction":"outbound","from":"quotes@example.com","to":["pat@example.com"],"subject":"Re: A quote?","text":"Sure","received_at":"2026-12-10T10:00:00Z"}]}
                 """),
             var other => throw new InvalidOperationException(other),
@@ -45,6 +45,8 @@ public class ResendInboxTests
             (seen[0].InSent, seen[0].From, seen[0].FromName, seen[0].Subject, seen[0].Html, seen[0].Text, seen[0].At));
         Assert.Equal(["quotes@example.com"], seen[0].To);
         Assert.Equal(["sam@example.com"], seen[0].Cc);
+        Assert.Equal("<e1@mail.example.com>", seen[0].Thread!.MessageId);
+        Assert.Null(seen[1].Thread);
         Assert.True(seen[1].InSent);
         Assert.All(wire.Sent, sent => Assert.Equal("Bearer re_test", sent.Request.Headers.Authorization!.ToString()));
         // The old thread's messages were never asked for.

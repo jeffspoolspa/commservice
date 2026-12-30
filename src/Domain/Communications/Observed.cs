@@ -20,7 +20,7 @@ public sealed record CallSeen(
 /// there. <see cref="To"/> is everyone it was addressed to, in order.</summary>
 public sealed record MailSeen(
     string ProviderId, bool InSent, string? From, string? FromName, IReadOnlyList<string> To, IReadOnlyList<string> Cc,
-    string Subject, string? Html, string? Text, DateTimeOffset At);
+    string Subject, string? Html, string? Text, DateTimeOffset At, MailThread? Thread = null);
 
 /// <summary>What the email provider reports of an email after taking it.</summary>
 public enum EmailEvent { Sent, Delivered, Delayed, Bounced, Complained, Failed, Suppressed }
@@ -113,7 +113,7 @@ public static class Observed
             Id = id, Channel = Channel.Email, Direction = outbound ? Direction.Outbound : Direction.Inbound, Purpose = null,
             From = from, To = to.FirstOrDefault() ?? "",
             Content = new EmailContent(seen.Subject.Trim(), seen.Html ?? "", seen.Text,
-                [.. to.Skip(1).Concat(seen.Cc.Select(Address)).Where(a => a.Length > 0 && a != to.FirstOrDefault()).Distinct()], [], null, Word(seen.FromName)),
+                [.. to.Skip(1).Concat(seen.Cc.Select(Address)).Where(a => a.Length > 0 && a != to.FirstOrDefault()).Distinct()], [], null, Word(seen.FromName), seen.Thread),
             Status = outbound ? Status.Sent : Status.Received, Provider = provider, ProviderId = seen.ProviderId,
             OccurredAt = seen.At, AttemptedAt = seen.At, SentAt = outbound ? seen.At : null,
         };

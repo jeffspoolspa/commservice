@@ -71,7 +71,8 @@ public sealed class GmailMailbox(IHttpClientFactory clients, IOptionsMonitor<Pro
             [.. People(headers.GetValueOrDefault("To")).Select(p => p.Address)],
             [.. People(headers.GetValueOrDefault("Cc")).Select(p => p.Address)],
             headers.GetValueOrDefault("Subject") ?? "", html.Length > 0 ? html.ToString() : null,
-            text.Length > 0 ? text.ToString() : null, DateTimeOffset.FromUnixTimeMilliseconds(millis));
+            text.Length > 0 ? text.ToString() : null, DateTimeOffset.FromUnixTimeMilliseconds(millis),
+            MailThread.Seen(headers.GetValueOrDefault("Message-ID"), headers.GetValueOrDefault("References"), headers.GetValueOrDefault("In-Reply-To")));
     }
 
     /// <summary>The message's own text and HTML, wherever in its parts they sit. Attachments are not read.</summary>

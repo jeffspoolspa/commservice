@@ -46,7 +46,7 @@ public abstract record Content;
 
 public sealed record EmailContent(
     string Subject, string Html, string? Text, IReadOnlyList<string> Cc, IReadOnlyList<string> Bcc, string? ReplyTo,
-    string? FromName) : Content;
+    string? FromName, MailThread? Thread = null) : Content;
 
 public sealed record TextContent(string Body) : Content;
 
@@ -186,7 +186,7 @@ public static class Outbound
 
     public static Communication Email(Guid id, Origin origin, Purpose purpose, SenderBook senders, string? to,
         string subject, string html, string? text, IReadOnlyList<EmailAddress> cc, IReadOnlyList<Reference> references,
-        DateTimeOffset now)
+        DateTimeOffset now, MailThread? thread = null)
     {
         var address = EmailAddress.Parse(to);
         var sender = senders.EmailFor(purpose);
@@ -200,7 +200,7 @@ public static class Outbound
         {
             Id = id, Channel = Channel.Email, Direction = Direction.Outbound, Purpose = purpose,
             From = sender?.Address ?? "", To = address.IsSuccess ? address.Value.Value : (to ?? "").Trim(),
-            Content = new EmailContent(subject, html, text, copies, blind, sender?.ReplyTo, sender?.Name),
+            Content = new EmailContent(subject, html, text, copies, blind, sender?.ReplyTo, sender?.Name, thread),
             Status = Status.Requested, Provider = Resend, Origin = origin, References = references,
             OccurredAt = now, AttemptedAt = now,
         };
