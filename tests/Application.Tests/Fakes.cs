@@ -55,6 +55,16 @@ internal sealed class MemoryLedger : ILedger
         Task.FromResult<IReadOnlyList<Communication>>([.. Held.Where(c => c is { Channel: Channel.Email, Direction: Direction.Outbound,
             Origin: not null } && c.To == to && c.OccurredAt >= from && c.OccurredAt <= until)]);
 
+    public Task<IReadOnlyList<Guid>> ThreadsWith(MailThread mail, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<Guid>>([.. Held.Where(c => c.Content is EmailContent { Thread: { } thread } && thread.Meets(mail)).Select(c => c.ThreadId!.Value).Distinct()]);
+
+    public Task Join(Guid thread, IReadOnlyList<Guid> others, CancellationToken ct)
+    {
+        for (var at = 0; at < Held.Count; at++)
+            if (Held[at].ThreadId is { } was && others.Contains(was)) Held[at] = Held[at] with { ThreadId = thread };
+        return Task.CompletedTask;
+    }
+
     public Task<Communication?> Find(Guid id, CancellationToken ct) => Task.FromResult(Held.SingleOrDefault(c => c.Id == id));
 
     public CommunicationQuery? Asked { get; private set; }

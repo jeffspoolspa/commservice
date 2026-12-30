@@ -1,4 +1,5 @@
 using Application.Abstractions;
+using Application.Threading;
 using Domain.Communications;
 using Domain.Suppressions;
 using Microsoft.Extensions.Logging;
@@ -18,7 +19,10 @@ public sealed class EmailReports(ILedger ledger, ISuppressions suppressions, ILo
             return ReportOutcome.Unknown;
 
         var changed = false;
-        if (Observed.Email(held, seen) is { } now) changed = await ledger.Swap(held, now, ct);
+        var moved = Observed.Email(held, seen);
+        var named = (moved ?? held).Named(seen.MessageId);
+        if ((named ?? moved) is { } now) changed = await ledger.Swap(held, now, ct);
+        if (named is not null && changed) await ledger.Thread(named, ct);
         if (SuppressionRules.Of(held, seen) is { } suppression)
         {
             // The report does not say which recipient it is about.

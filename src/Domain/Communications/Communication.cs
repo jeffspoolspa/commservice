@@ -103,6 +103,9 @@ public sealed record Communication
     /// <summary>Who asked us to send it. Null for what nobody asked us for: it was seen at the provider.</summary>
     public Origin? Origin { get; init; }
     public IReadOnlyList<Reference> References { get; init; } = [];
+    /// <summary>The thread an email is in: the id of the first email of it. Emails that answer one another share it.
+    /// Null for a text or a call.</summary>
+    public Guid? ThreadId { get; init; }
     /// <summary>When it happened: when a send was asked for, when a text arrived, when a call started.</summary>
     public required DateTimeOffset OccurredAt { get; init; }
     /// <summary>When the provider was last asked. A Requested communication is in flight from this moment.</summary>
@@ -142,6 +145,14 @@ public sealed record Communication
         if (Channel != Channel.Call || Direction != Direction.Outbound || Status != Status.Sent || Content is not CallContent call) return null;
         if (call.Progress is { } at && to <= at) return null;
         return this with { Content = call with { Progress = to, Result = to == CallProgress.Ended ? word ?? call.Result : call.Result } };
+    }
+
+    /// <summary>The email with its own id among mail programs, now that the provider has said it; null when that is no
+    /// news. The first id said stands.</summary>
+    public Communication? Named(string? messageId)
+    {
+        if (messageId is null || Content is not EmailContent { Thread: var thread } email || thread?.MessageId is not null) return null;
+        return this with { Content = email with { Thread = new(messageId, thread?.Answers ?? []) } };
     }
 
     /// <summary>In flight too long for an answer to be coming, and not safe to ask again.</summary>
@@ -186,7 +197,7 @@ public static class Outbound
 
     public static Communication Email(Guid id, Origin origin, Purpose purpose, SenderBook senders, string? to,
         string subject, string html, string? text, IReadOnlyList<EmailAddress> cc, IReadOnlyList<Reference> references,
-        DateTimeOffset now, MailThread? thread = null)
+        DateTimeOffset now, MailThread? thread = null, Guid? threadId = null)
     {
         var address = EmailAddress.Parse(to);
         var sender = senders.EmailFor(purpose);
@@ -198,7 +209,7 @@ public static class Outbound
             .Distinct().ToArray();
         var start = new Communication
         {
-            Id = id, Channel = Channel.Email, Direction = Direction.Outbound, Purpose = purpose,
+            Id = id, ThreadId = threadId ?? id, Channel = Channel.Email, Direction = Direction.Outbound, Purpose = purpose,
             From = sender?.Address ?? "", To = address.IsSuccess ? address.Value.Value : (to ?? "").Trim(),
             Content = new EmailContent(subject, html, text, copies, blind, sender?.ReplyTo, sender?.Name, thread),
             Status = Status.Requested, Provider = Resend, Origin = origin, References = references,

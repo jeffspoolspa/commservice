@@ -27,10 +27,14 @@
      the Workspace admin to read mail (domain-wide delegation, scope `gmail.readonly`), then
      `Providers__Gmail__Mailbox`, `__ServiceAccountEmail`, `__PrivateKey` and `Ingestion__Mailbox=true`.
    - The mailbox's copy of an email this service sent is recognised by recipient, subject and time (ten minutes),
-     not by its Message-ID; Resend gives that id only in its callbacks.
+     not by its Message-ID.
    - 3c, built: an email read from a mailbox keeps its Message-ID and those before it, and a send can name the email
      it answers (`inReplyTo`), so the answer lands in the same thread. Mail read before this has none, and is
-     answered with a new email. To confirm with one real reply: that Resend passes the two headers on unchanged.
+     answered with a new email.
+   - 3d, built: every email has a thread. Resend's callbacks give the Message-ID of what we send, so a customer's
+     reply joins the very email it answers. A message in the Resend inbox comes without the ids it answers, so it
+     joins a thread only when something names it. The id Resend gives is the one Gmail has for the same email
+     (checked 2026-12-30). To confirm with one real reply: that Resend passes our two headers on unchanged.
    - To confirm on the real account: whether a bounce report says which recipient bounced. Until then an email
      with a cc or a blind copy takes only a delivery from a report, and nobody on it is suppressed.
 4. **Calls out and events.**

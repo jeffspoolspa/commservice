@@ -210,12 +210,23 @@ namespace Ledger.Migrations
                         .HasColumnType("text")
                         .HasColumnName("subject");
 
+                    b.Property<Guid?>("ThreadId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("thread_id");
+
                     b.Property<string>("ToAddress")
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("to_address");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("Answers");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Answers"), "gin");
+
+                    b.HasIndex("MessageId")
+                        .HasFilter("message_id is not null");
 
                     b.HasIndex("Seq")
                         .IsUnique();
@@ -228,6 +239,9 @@ namespace Ledger.Migrations
                     b.HasIndex("Provider", "ProviderId")
                         .IsUnique()
                         .HasFilter("provider_id is not null");
+
+                    b.HasIndex("ThreadId", "OccurredAt")
+                        .HasFilter("thread_id is not null");
 
                     b.HasIndex("ToAddress", "OccurredAt");
 

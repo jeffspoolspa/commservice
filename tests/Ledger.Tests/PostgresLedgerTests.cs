@@ -388,4 +388,34 @@ public class PostgresLedgerTests
         Assert.True(await notices.Remove(caller, wants.Id, now, default));
         Assert.DoesNotContain(await notices.Due(1000, now.AddHours(2), default), n => n.Subscription == wants.Id);
     }
+
+    [Fact]
+    public async Task Emails_that_name_one_another_are_found_joined_and_read_by_thread()
+    {
+        if (await Ledger() is not { } ledger) return;
+        var (run, caller) = ($"{Guid.NewGuid():N}", $"t-{Guid.NewGuid():N}");
+        Communication Mail(string id, params string[] answers) => Observed.Mail(Guid.CreateVersion7(Noon.AddMinutes(1)),
+            new MailSeen($"g-{id}-{run}", false, "pat@example.com", null, ["inbox@example.com"], [], "Re: Hi", null, "Hi", Noon.AddMinutes(1),
+                new($"<{id}-{run}@x>", [.. answers.Select(a => $"<{a}-{run}@x>")])), new HashSet<string>());
+        var sent = Outbound.Email(Guid.CreateVersion7(Noon), Origin(caller, "k1"), Purpose.Transactional, Senders, "pat@example.com", "Hi", "<p>Hi</p>", null, [], [], Noon);
+        Assert.Null(await ledger.Begin(sent, default));
+        var (reply, other) = (Mail("reply", "one"), Mail("other"));
+        Assert.True(await ledger.Add(reply, default));
+        Assert.True(await ledger.Add(other, default));
+
+        // Our email's own id arrives later, and is never taken away by a move that did not know it.
+        Assert.True(await ledger.Swap(sent, sent.Named($"<one-{run}@x>")!, default));
+        Assert.True(await ledger.Swap(sent, sent.Settled(new ProviderAnswer(ProviderOutcome.Accepted, run), Noon), default));
+        var named = (await ledger.Find(sent.Id, default))!;
+        Assert.Equal($"<one-{run}@x>", ((EmailContent)named.Content).Thread!.MessageId);
+
+        Assert.Equal(new[] { sent.Id, reply.Id }.Order(), (await ledger.ThreadsWith(((EmailContent)named.Content).Thread!, default)).Order());
+        Assert.Equal(new[] { sent.Id, reply.Id }.Order(), (await ledger.ThreadsWith(((EmailContent)reply.Content).Thread!, default)).Order());
+
+        await ledger.Join(sent.Id, [reply.Id], default);
+        var page = await ledger.Search(new CommunicationQuery(null, null, null, null, null, null, null, 10, sent.Id), default);
+        Assert.Equal([reply.Id, sent.Id], page.Communications.Select(c => c.Id));
+        Assert.All(page.Communications, c => Assert.Equal(sent.Id, c.ThreadId));
+        Assert.Equal(other.Id, (await ledger.Find(other.Id, default))!.ThreadId);
+    }
 }

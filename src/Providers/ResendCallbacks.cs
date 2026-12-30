@@ -98,7 +98,8 @@ public sealed class ResendCallbacks(IOptionsMonitor<ProviderOptions> options, Ti
         else if (data.TryGetProperty("suppressed", out var suppressed) && suppressed.ValueKind == JsonValueKind.Object)
             detail = string.Join(": ", new[] { Word(suppressed, "type"), Word(suppressed, "message") }.Where(w => w is not null));
 
-        return new EmailSeen(emailId, what.Value, at.Value, permanent, string.IsNullOrWhiteSpace(detail) ? null : detail);
+        return new EmailSeen(emailId, what.Value, at.Value, permanent, string.IsNullOrWhiteSpace(detail) ? null : detail,
+            MailThread.Seen(Word(data, "message_id"), null, null)?.MessageId);
     }
 
     private static string? Word(JsonElement record, string name) =>

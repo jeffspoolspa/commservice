@@ -59,6 +59,7 @@ public sealed class LedgerDb(DbContextOptions<LedgerDb> options) : DbContext(opt
             e.Property(c => c.Bcc).HasColumnName("bcc");
             e.Property(c => c.MessageId).HasColumnName("message_id");
             e.Property(c => c.Answers).HasColumnName("answers");
+            e.Property(c => c.ThreadId).HasColumnName("thread_id");
             e.Property(c => c.Provider).HasColumnName("provider");
             e.Property(c => c.ProviderId).HasColumnName("provider_id");
             e.Property(c => c.FailureCode).HasColumnName("failure_code");
@@ -84,6 +85,10 @@ public sealed class LedgerDb(DbContextOptions<LedgerDb> options) : DbContext(opt
             e.HasIndex(c => new { c.Provider, c.ProviderId }).IsUnique().HasFilter("provider_id is not null");
             e.HasIndex(c => new { c.ToAddress, c.OccurredAt });
             e.HasIndex(c => new { c.FromAddress, c.OccurredAt });
+            e.HasIndex(c => new { c.ThreadId, c.OccurredAt }).HasFilter("thread_id is not null");
+            // What finds the emails a new one belongs with.
+            e.HasIndex(c => c.MessageId).HasFilter("message_id is not null");
+            e.HasIndex(c => c.Answers).HasMethod("gin");
             e.HasMany(c => c.References).WithOne().HasForeignKey(r => r.CommunicationId).OnDelete(DeleteBehavior.Cascade);
         });
 
@@ -211,6 +216,7 @@ public sealed class CommunicationRow
     /// it answers none we know of.</summary>
     public string? MessageId { get; set; }
     public string[]? Answers { get; set; }
+    public Guid? ThreadId { get; set; }
     public required string Provider { get; set; }
     public string? ProviderId { get; set; }
     public string? FailureCode { get; set; }

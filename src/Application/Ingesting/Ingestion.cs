@@ -1,4 +1,5 @@
 using Application.Abstractions;
+using Application.Threading;
 using Domain.Communications;
 using Domain.Sources;
 using Domain.Suppressions;
@@ -94,6 +95,7 @@ public sealed class Ingestion(ILedger ledger, ISources sources, ISuppressions su
                         if (fresh(Guid.CreateVersion7(at(one)), one) is { } communication && await ledger.Add(communication, ct))
                         {
                             added++;
+                            await ledger.Thread(communication, ct);
                             // Only on first sight, so reading a STOP again never undoes a later lift.
                             if (SuppressionRules.OfReply(communication) is { } stop) await suppressions.Add(stop, ct);
                             else if (SuppressionRules.Lifts(communication)) await suppressions.Lift(communication.From, communication.OccurredAt, ct);

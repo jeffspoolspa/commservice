@@ -80,17 +80,20 @@ public sealed class Sender(ILedger ledger, ISuppressions suppressions, IEmailSen
             cc.Add(address.Value);
         }
         MailThread? thread = null;
+        Guid? threadId = null;
         if (ask.InReplyTo is { } answered)
         {
-            if ((await ledger.Find(answered, ct))?.Content is not EmailContent email)
+            var held = await ledger.Find(answered, ct);
+            if (held?.Content is not EmailContent email)
                 return Result.Failure<Communication>(Errors.Invalid("inReplyTo is not the id of an email"));
             thread = email.Thread?.Answer();
+            threadId = held.ThreadId;
         }
 
         var now = clock.GetUtcNow();
         var origin = new Origin(caller, key, Hash("email", ask), Actor(ask.Actor, caller), ask.Reason);
         var fresh = Outbound.Email(Guid.CreateVersion7(now), origin, purpose, senders, ask.To, ask.Subject,
-            ask.Html, ask.Text, cc, references.Value, now, thread);
+            ask.Html, ask.Text, cc, references.Value, now, thread, threadId);
         return await Run(fresh, email => emails.Send(email, Sends.ProviderKey(caller, key), ct), ct);
     }
 
