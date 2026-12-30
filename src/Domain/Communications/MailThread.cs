@@ -12,6 +12,13 @@ public sealed partial record MailThread(string? MessageId, IReadOnlyList<string>
 
     private const int Longest = 250;
 
+    /// <summary>Every id this email carries, its own first.</summary>
+    public IReadOnlyList<string> Named => MessageId is null ? Answers : [MessageId, .. Answers];
+
+    /// <summary>True when the two are of one thread: one answers the other, or both answer the same email, held here
+    /// or not.</summary>
+    public bool Meets(MailThread other) => Named.Intersect(other.Named).Any();
+
     [GeneratedRegex(@"<[^<>\s]+>")]
     private static partial Regex Ids();
 

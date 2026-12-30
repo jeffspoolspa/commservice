@@ -96,13 +96,13 @@ public static class CommunicationEndpoints
         });
 
         v1.MapGet("/communications", async (string? phone, string? email, string? reference, string? channel,
-            string? direction, DateTimeOffset? since, DateTimeOffset? until, string? cursor, int? limit,
+            string? direction, DateTimeOffset? since, DateTimeOffset? until, string? cursor, int? limit, Guid? thread,
             CommunicationReads reads, CancellationToken ct) =>
         {
             // The same words the answers use (email, text, call; inbound, outbound), in any case.
             if (!Word<Channel>(channel, out var onChannel)) return Answers.Refused(Application.Errors.Invalid("channel is email, text or call"));
             if (!Word<Direction>(direction, out var inDirection)) return Answers.Refused(Application.Errors.Invalid("direction is inbound or outbound"));
-            var page = await reads.Search(new SearchAsk(phone, email, reference, onChannel, inDirection, since, until, cursor, limit), ct);
+            var page = await reads.Search(new SearchAsk(phone, email, reference, onChannel, inDirection, since, until, cursor, limit, thread), ct);
             return page.IsFailure ? Answers.Refused(page.Error)
                 : Results.Json(new PageView([.. page.Value.Communications.Select(CommunicationView.Of)], page.Value.Next));
         });

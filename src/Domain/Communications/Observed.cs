@@ -26,8 +26,10 @@ public sealed record MailSeen(
 public enum EmailEvent { Sent, Delivered, Delayed, Bounced, Complained, Failed, Suppressed }
 
 /// <summary>One report about an email we sent. <see cref="Permanent"/> is a bounce the address will repeat (a hard
-/// bounce). <see cref="Detail"/> is the provider's own words.</summary>
-public sealed record EmailSeen(string ProviderId, EmailEvent Event, DateTimeOffset At, bool Permanent = false, string? Detail = null);
+/// bounce). <see cref="Detail"/> is the provider's own words. <see cref="MessageId"/> is the id mail programs know the
+/// email by, which the provider gives only once it has taken it.</summary>
+public sealed record EmailSeen(string ProviderId, EmailEvent Event, DateTimeOffset At, bool Permanent = false, string? Detail = null,
+    string? MessageId = null);
 
 /// <summary>What was seen at a provider becomes a communication, or changes the one we already hold. Nobody asked us
 /// for these, so they carry no origin and no purpose; a text we sent ourselves keeps both and only moves forward.</summary>
@@ -110,7 +112,7 @@ public static class Observed
         var outbound = seen.InSent || ours.Contains(from);
         return new()
         {
-            Id = id, Channel = Channel.Email, Direction = outbound ? Direction.Outbound : Direction.Inbound, Purpose = null,
+            Id = id, ThreadId = id, Channel = Channel.Email, Direction = outbound ? Direction.Outbound : Direction.Inbound, Purpose = null,
             From = from, To = to.FirstOrDefault() ?? "",
             Content = new EmailContent(seen.Subject.Trim(), seen.Html ?? "", seen.Text,
                 [.. to.Skip(1).Concat(seen.Cc.Select(Address)).Where(a => a.Length > 0 && a != to.FirstOrDefault()).Distinct()], [], null, Word(seen.FromName), seen.Thread),

@@ -86,7 +86,7 @@ public interface ISuppressions
 /// <summary>What to look for. A contact point is a normalized phone number or email address.</summary>
 public sealed record CommunicationQuery(
     string? ContactPoint, Reference? Reference, Channel? Channel, Direction? Direction, DateTimeOffset? Since,
-    DateTimeOffset? Until, string? Cursor, int Limit);
+    DateTimeOffset? Until, string? Cursor, int Limit, Guid? Thread = null);
 
 /// <summary>Newest first. <see cref="Next"/> is the cursor for the page after this one; null on the last page.</summary>
 public sealed record CommunicationPage(IReadOnlyList<Communication> Communications, string? Next);
@@ -117,6 +117,13 @@ public interface ILedger
 
     /// <summary>Emails callers asked us to send to this address between the two moments.</summary>
     Task<IReadOnlyList<Communication>> SentEmails(string to, DateTimeOffset from, DateTimeOffset until, CancellationToken ct);
+
+    /// <summary>The threads of the emails held that meet this one (<see cref="MailThread.Meets"/>), its own among them
+    /// once it is held.</summary>
+    Task<IReadOnlyList<Guid>> ThreadsWith(MailThread mail, CancellationToken ct);
+
+    /// <summary>Moves every email of the other threads into this one.</summary>
+    Task Join(Guid thread, IReadOnlyList<Guid> others, CancellationToken ct);
 
     Task<Communication?> Find(Guid id, CancellationToken ct);
 

@@ -30,9 +30,10 @@ One key is one communication: repeating a request never sends a second message.
   stored and filtered by, never interpreted.
 - `inReplyTo` (emails, optional) is the id of the communication this email answers. The email then lands in that
   one's thread in the recipient's mail program. Use the same subject, with `Re: ` before it: some programs start a
-  new thread when the subject changes. An email whose own Message-ID the service does not hold (one it sent itself,
-  or one read before it kept them) cannot be threaded onto; the answer still goes, as a new email. 400
-  `invalid_request` when the id is not an email's.
+  new thread when the subject changes. It can be an email that came in or one this service sent. The Message-ID of a
+  sent one is known seconds after it goes; until then, and for mail held from before 2026-12-30, the answer goes as
+  a new email in their mail program, though it still shares the `threadId`. 400 `invalid_request` when the id is not
+  an email's.
 - The service renders nothing. `html`, `text` and `body` go as given.
 
 ### `POST /v1/calls`
@@ -81,12 +82,17 @@ One communication whole:
     "status": "sent", "from": "…", "to": "pat@example.com", "subject": "Your invoice", "provider": "resend",
     "providerId": "…", "failure": null, "reason": "invoice_sent", "actor": "…", "caller": "…",
     "references": [{ "kind": "invoice", "id": "INV-1" }], "occurredAt": "…", "sentAt": "…", "deliveredAt": null,
-    "durationSeconds": null, "callResult": null, "recordingId": null, "ring": null, "callProgress": null },
+    "durationSeconds": null, "callResult": null, "recordingId": null, "ring": null, "callProgress": null, "threadId": "…" },
   "html": "<p>…</p>", "text": null, "body": null, "cc": [], "bcc": [], "replyTo": "…", "fromName": "…",
   "providerDetail": null }
 ```
 
 `body` is a text's; `html` and `text` are an email's. 404 `not_found` when there is none.
+
+`threadId` is shared by the emails that answer one another, ours and theirs, by the ids their mail programs give
+them, never by subject. An email that answers none held starts a thread. It is null for a text or a call. It can
+change once, soon after an email is first seen, when an earlier one is found to belong with it: ask with the id of a
+communication you know, and take its thread from the answer, rather than keep it.
 
 `occurredAt` is when it happened: when a send was asked for, when a text arrived, when a call started.
 
@@ -171,18 +177,19 @@ carrier did not give it.
 
 ### `GET /v1/communications`
 
-Communications with a contact point, or tagged with a reference, newest first, without bodies.
+Communications with a contact point, tagged with a reference, or of one thread, newest first, without bodies.
 
 | Parameter | |
 |---|---|
 | `phone` or `email` | The contact point, in any usual spelling; matched normalized against sender and recipient. Not both. |
 | `reference` | `kind:id`. |
+| `thread` | A `threadId`: every email of that thread. |
 | `channel`, `direction` | `email`, `text`, `call`; `inbound`, `outbound`. |
 | `since`, `until` | Timestamps; from `since`, before `until`. |
 | `limit` | Default 50, at most 200. |
 | `cursor` | The `next` of the page before. |
 
-At least one of `phone`, `email` and `reference` is required. The answer is `{ "communications": […], "next": "…" }`;
+At least one of `phone`, `email`, `reference` and `thread` is required. The answer is `{ "communications": […], "next": "…" }`;
 `next` is null on the last page.
 
 ### `GET /v1/sources`

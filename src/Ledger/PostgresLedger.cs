@@ -54,6 +54,7 @@ public sealed class PostgresLedger(IDbContextFactory<LedgerDb> dbs, TimeProvider
         var attempted = Rows.Micros(was.AttemptedAt);
         var (code, detail, attemptedNow) = (now.Failure?.Code, now.Failure?.Detail, Rows.Micros(now.AttemptedAt));
         var call = now.Content as CallContent;
+        var messageId = (now.Content as EmailContent)?.Thread?.MessageId;
         var (duration, result, recording, progress) = (call?.DurationSeconds, call?.Result, call?.RecordingId, call?.Progress);
         // The move and its notice land together. The database is set to retry what a dropped connection breaks,
         // and a retried piece of work must hold its whole transaction, so it runs through that strategy.
@@ -73,6 +74,8 @@ public sealed class PostgresLedger(IDbContextFactory<LedgerDb> dbs, TimeProvider
                 .SetProperty(c => c.CallResult, result)
                 .SetProperty(c => c.RecordingId, recording)
                 .SetProperty(c => c.CallProgress, progress)
+                // Once learnt it stays: the mover may have read the email before it was.
+                .SetProperty(c => c.MessageId, c => c.MessageId ?? messageId)
                 .SetProperty(c => c.SentAt, now.SentAt)
                 .SetProperty(c => c.DeliveredAt, now.DeliveredAt), ct);
         if (moved == 1)
@@ -120,6 +123,22 @@ public sealed class PostgresLedger(IDbContextFactory<LedgerDb> dbs, TimeProvider
         return [.. rows.Select(Rows.ToDomain)];
     }
 
+    public async Task<IReadOnlyList<Guid>> ThreadsWith(MailThread mail, CancellationToken ct)
+    {
+        string[] ids = [.. mail.Named];
+        await using var db = await dbs.CreateDbContextAsync(ct);
+        return await db.Communications.AsNoTracking()
+            .Where(c => c.ThreadId != null && (ids.Contains(c.MessageId!) || c.Answers!.Any(a => ids.Contains(a))))
+            .Select(c => c.ThreadId!.Value).Distinct().ToListAsync(ct);
+    }
+
+    public async Task Join(Guid thread, IReadOnlyList<Guid> others, CancellationToken ct)
+    {
+        await using var db = await dbs.CreateDbContextAsync(ct);
+        await db.Communications.Where(c => c.ThreadId != null && others.Contains(c.ThreadId.Value))
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.ThreadId, thread), ct);
+    }
+
     public async Task<Communication?> Find(Guid id, CancellationToken ct)
     {
         await using var db = await dbs.CreateDbContextAsync(ct);
@@ -135,6 +154,7 @@ public sealed class PostgresLedger(IDbContextFactory<LedgerDb> dbs, TimeProvider
         if (query.ContactPoint is { } point) rows = rows.Where(c => c.ToAddress == point || c.FromAddress == point);
         if (query.Reference is { } reference)
             rows = rows.Where(c => c.References.Any(r => r.Kind == reference.Kind && r.RefId == reference.Id));
+        if (query.Thread is { } thread) rows = rows.Where(c => c.ThreadId == thread);
         if (query.Channel is { } channel) rows = rows.Where(c => c.Channel == channel);
         if (query.Direction is { } direction) rows = rows.Where(c => c.Direction == direction);
         if (query.Since is { } since) rows = rows.Where(c => c.OccurredAt >= since);
@@ -177,6 +197,7 @@ internal static class Rows
             BodyText = email is not null ? email.Text : (c.Content as TextContent)?.Body,
             Cc = [.. email?.Cc ?? []], Bcc = [.. email?.Bcc ?? []],
             MessageId = email?.Thread?.MessageId, Answers = email?.Thread is { Answers.Count: > 0 } thread ? [.. thread.Answers] : null,
+            ThreadId = c.ThreadId,
             Provider = c.Provider, ProviderId = c.ProviderId, FailureCode = c.Failure?.Code,
             ProviderDetail = c.Failure?.Detail, Caller = c.Origin?.Caller, IdempotencyKey = c.Origin?.Key,
             BodyHash = c.Origin?.BodyHash, Actor = c.Origin?.Actor, Reason = c.Origin?.Reason,
@@ -189,7 +210,7 @@ internal static class Rows
 
     internal static Communication ToDomain(CommunicationRow row) => new()
     {
-        Id = row.Id, Channel = row.Channel, Direction = row.Direction, Purpose = row.Purpose,
+        Id = row.Id, ThreadId = row.ThreadId, Channel = row.Channel, Direction = row.Direction, Purpose = row.Purpose,
         From = row.FromAddress, To = row.ToAddress,
         Content = row.Channel switch
         {

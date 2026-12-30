@@ -6,10 +6,10 @@ using SharedKernel;
 namespace Application.Reads;
 
 /// <summary>What a caller asks to see: communications with a phone number or an email address, or tagged with one of
-/// its references. At least one of the three, so nobody pages through everything by accident.</summary>
+/// its references, or in one thread. At least one of the four, so nobody pages through everything by accident.</summary>
 public sealed record SearchAsk(
     string? Phone, string? Email, string? Reference, Channel? Channel, Direction? Direction, DateTimeOffset? Since,
-    DateTimeOffset? Until, string? Cursor, int? Limit);
+    DateTimeOffset? Until, string? Cursor, int? Limit, Guid? Thread = null);
 
 public sealed class CommunicationReads(ILedger ledger)
 {
@@ -48,11 +48,11 @@ public sealed class CommunicationReads(ILedger ledger)
             reference = parsed.Value;
         }
 
-        if (contactPoint is null && reference is null)
-            return Result.Failure<CommunicationPage>(Errors.Invalid("ask by phone, email or reference"));
+        if (contactPoint is null && reference is null && ask.Thread is null)
+            return Result.Failure<CommunicationPage>(Errors.Invalid("ask by phone, email, reference or thread"));
 
         var limit = Math.Clamp(ask.Limit ?? 50, 1, MaxPage);
         return await ledger.Search(new CommunicationQuery(contactPoint, reference, ask.Channel, ask.Direction,
-            ask.Since?.ToUniversalTime(), ask.Until?.ToUniversalTime(), ask.Cursor, limit), ct);
+            ask.Since?.ToUniversalTime(), ask.Until?.ToUniversalTime(), ask.Cursor, limit, ask.Thread), ct);
     }
 }
